@@ -7,12 +7,17 @@ import { toast } from "sonner";
 import { trpc, LIVE_REFETCH_INTERVAL } from "@/lib/trpc";
 
 const STATUS_LABEL: Record<string, string> = {
-  pending: "Pending",
-  contacted: "Contacted",
-  approved: "Approved",
-  rejected: "Rejected",
+  pending: "بانتظار المتابعة",
+  contacted: "تم التواصل",
+  approved: "تم القبول",
+  rejected: "مرفوض",
 };
 
+/**
+ * Public registration requests plus the course waiting list. Both are written
+ * by the public site, so this is the only screen where they can be reviewed,
+ * approved into a student account, or marked as handled.
+ */
 export default function RegistrationsManager() {
   const utils = trpc.useUtils();
   const [statusFilter, setStatusFilter] = useState("pending");
@@ -26,7 +31,7 @@ export default function RegistrationsManager() {
   });
   const updateStatus = trpc.admin.updateRegistrationStatus.useMutation({
     onSuccess: () => {
-      toast.success("Request updated");
+      toast.success("تم تحديث الطلب");
       utils.admin.registrationRequests.invalidate();
       utils.admin.stats.invalidate();
     },
@@ -34,7 +39,7 @@ export default function RegistrationsManager() {
   });
   const approve = trpc.admin.approveRegistration.useMutation({
     onSuccess: data => {
-      toast.success(`Student created — access code: ${data.accessCode}`);
+      toast.success(`تم إنشاء الطالب — كود الدخول: ${data.accessCode}`);
       utils.admin.registrationRequests.invalidate();
       utils.admin.students.invalidate();
       utils.admin.stats.invalidate();
@@ -43,47 +48,48 @@ export default function RegistrationsManager() {
   });
   const updateWaiting = trpc.admin.updateWaitingListStatus.useMutation({
     onSuccess: () => {
-      toast.success("Waiting-list request updated");
+      toast.success("تم تحديث طلب قائمة الانتظار");
       utils.admin.waitingList.invalidate();
     },
     onError: error => toast.error(error.message),
   });
 
   const rows = requests.data ?? [];
+  const waitingRows = waiting.data ?? [];
 
   return (
     <div className="space-y-5">
       <Card className="rounded-3xl">
         <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
           <div>
-            <CardTitle>Registration requests</CardTitle>
+            <CardTitle>طلبات التسجيل</CardTitle>
             <p className="mt-1 text-sm text-muted-foreground">
-              Every public registration is stored here, whether or not the parent also sent WhatsApp.
+              كل تسجيل عام يُحفظ هنا، سواء أرسل ولي الأمر واتساب أم لا.
             </p>
           </div>
           <div className="w-44">
             <Select value={statusFilter} onValueChange={setStatusFilter}>
-              <SelectTrigger className="h-10 rounded-xl" aria-label="Filter registration status">
+              <SelectTrigger className="h-10 rounded-xl" aria-label="تصفية حالة الطلب">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="pending">Pending</SelectItem>
-                <SelectItem value="contacted">Contacted</SelectItem>
-                <SelectItem value="approved">Approved</SelectItem>
-                <SelectItem value="rejected">Rejected</SelectItem>
-                <SelectItem value="all">All</SelectItem>
+                <SelectItem value="pending">بانتظار المتابعة</SelectItem>
+                <SelectItem value="contacted">تم التواصل</SelectItem>
+                <SelectItem value="approved">تم القبول</SelectItem>
+                <SelectItem value="rejected">مرفوض</SelectItem>
+                <SelectItem value="all">الكل</SelectItem>
               </SelectContent>
             </Select>
           </div>
         </CardHeader>
         <CardContent>
           {requests.isLoading ? (
-            <p className="text-sm text-muted-foreground">Loading requests…</p>
+            <p className="text-sm text-muted-foreground">جارٍ تحميل الطلبات…</p>
           ) : requests.isError ? (
-            <p className="text-sm text-destructive">Could not load registration requests.</p>
+            <p className="text-sm text-destructive">تعذر تحميل طلبات التسجيل.</p>
           ) : rows.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-border p-10 text-center text-sm text-muted-foreground">
-              No registration requests in this view.
+              لا توجد طلبات في هذا العرض.
             </div>
           ) : (
             <div className="space-y-3">
@@ -101,12 +107,12 @@ export default function RegistrationsManager() {
                         </span>
                       </div>
                       <div className="mt-2 grid gap-1 text-sm text-muted-foreground sm:grid-cols-2">
-                        <span dir="ltr">Student phone: {request.phone}</span>
-                        <span dir="ltr">Parent: {request.parentPhone}</span>
-                        <span dir="ltr">Email: {request.parentEmail}</span>
-                        <span>Age: {request.age}</span>
-                        <span>School: {request.school}</span>
-                        <span>Submitted: {new Date(request.createdAt).toLocaleString()}</span>
+                        <span dir="ltr">هاتف الطالب: {request.phone}</span>
+                        <span dir="ltr">ولي الأمر: {request.parentPhone}</span>
+                        <span dir="ltr">البريد: {request.parentEmail}</span>
+                        <span>السن: {request.age}</span>
+                        <span>المدرسة: {request.school}</span>
+                        <span>تاريخ التسليم: {new Date(request.createdAt).toLocaleString("ar-EG")}</span>
                       </div>
                       <p className="mt-2 text-sm text-muted-foreground">{request.address}</p>
                       {request.notes ? (
@@ -122,7 +128,7 @@ export default function RegistrationsManager() {
                             disabled={approve.isPending}
                             onClick={() => approve.mutate({ id: request.id })}
                           >
-                            Approve &amp; create student
+                            قبول وإنشاء طالب
                           </Button>
                           <Button
                             size="sm"
@@ -131,7 +137,7 @@ export default function RegistrationsManager() {
                             disabled={updateStatus.isPending}
                             onClick={() => updateStatus.mutate({ id: request.id, status: "contacted" })}
                           >
-                            Mark contacted
+                            تم التواصل
                           </Button>
                           <Button
                             size="sm"
@@ -140,12 +146,12 @@ export default function RegistrationsManager() {
                             disabled={updateStatus.isPending}
                             onClick={() => updateStatus.mutate({ id: request.id, status: "rejected" })}
                           >
-                            Reject
+                            رفض
                           </Button>
                         </>
                       ) : request.status === "approved" && request.studentId ? (
                         <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">
-                          Student #{request.studentId}
+                          الطالب #{request.studentId}
                         </span>
                       ) : (
                         <Button
@@ -155,7 +161,7 @@ export default function RegistrationsManager() {
                           disabled={updateStatus.isPending}
                           onClick={() => updateStatus.mutate({ id: request.id, status: "pending" })}
                         >
-                          Reopen
+                          إعادة فتح
                         </Button>
                       )}
                     </div>
@@ -169,28 +175,30 @@ export default function RegistrationsManager() {
 
       <Card className="rounded-3xl">
         <CardHeader>
-          <CardTitle>Course waiting list</CardTitle>
+          <CardTitle>قائمة انتظار الكورسات</CardTitle>
           <p className="mt-1 text-sm text-muted-foreground">
-            Requests submitted from “Coming soon” or “Waiting list” course cards.
+            طلبات واردة من بطاقات الكورسات في الموقع العام.
           </p>
         </CardHeader>
         <CardContent>
           {waiting.isLoading ? (
-            <p className="text-sm text-muted-foreground">Loading waiting list…</p>
-          ) : (waiting.data ?? []).length === 0 ? (
+            <p className="text-sm text-muted-foreground">جارٍ تحميل قائمة الانتظار…</p>
+          ) : waiting.isError ? (
+            <p className="text-sm text-destructive">تعذر تحميل قائمة الانتظار.</p>
+          ) : waitingRows.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-border p-10 text-center text-sm text-muted-foreground">
-              No waiting-list requests yet.
+              لا توجد طلبات انتظار بعد.
             </div>
           ) : (
             <div className="space-y-3">
-              {(waiting.data ?? []).map(entry => (
+              {waitingRows.map(entry => (
                 <div key={entry.id} className="flex flex-col justify-between gap-3 rounded-2xl border border-border/70 p-4 sm:flex-row sm:items-center">
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-semibold">{entry.name}</span>
                       <Badge variant="secondary">{entry.course}</Badge>
                       <span className="text-xs text-muted-foreground">
-                        {new Date(entry.createdAt).toLocaleString()}
+                        {new Date(entry.createdAt).toLocaleString("ar-EG")}
                       </span>
                     </div>
                     <div className="mt-1 flex flex-wrap gap-x-3 text-sm text-muted-foreground">
@@ -210,13 +218,13 @@ export default function RegistrationsManager() {
                       }
                       disabled={updateWaiting.isPending}
                     >
-                      <SelectTrigger className="h-10 rounded-xl" aria-label={`Status for ${entry.name}`}>
+                      <SelectTrigger className="h-10 rounded-xl" aria-label={`حالة ${entry.name}`}>
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="pending">Pending</SelectItem>
-                        <SelectItem value="contacted">Contacted</SelectItem>
-                        <SelectItem value="enrolled">Enrolled</SelectItem>
+                        <SelectItem value="pending">بانتظار المتابعة</SelectItem>
+                        <SelectItem value="contacted">تم التواصل</SelectItem>
+                        <SelectItem value="enrolled">تم التسجيل</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>

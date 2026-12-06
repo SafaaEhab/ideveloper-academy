@@ -22,12 +22,10 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarProvider,
-  SidebarTrigger,
   useSidebar,
 } from "@/components/ui/sidebar";
 import { startLogin } from "@/const";
 import { useDocumentLocale } from "@/hooks/useDocumentLocale";
-import { useIsMobile } from "@/hooks/useMobile";
 import { useTheme } from "@/contexts/ThemeContext";
 import {
   BarChart3,
@@ -42,11 +40,11 @@ import {
   MessageSquare,
   Moon,
   PanelRightClose,
+  PanelRightOpen,
   ShieldCheck,
   Sun,
   Trophy,
   Users,
-  Wallet,
   Layers,
 } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -88,6 +86,12 @@ const MENU_GROUPS: MenuGroup[] = [
   {
     label: "النمو والتواصل",
     items: [
+      {
+        icon: ClipboardList,
+        label: "قائمة الانتظار",
+        short: "الانتظار",
+        tab: "waitlist",
+      },
       { icon: ClipboardList, label: "العملاء المحتملون", short: "العملاء", tab: "leads" },
       {
         icon: MessageSquare,
@@ -95,18 +99,6 @@ const MENU_GROUPS: MenuGroup[] = [
         short: "المراسلة",
         tab: "messaging",
         permission: "messaging",
-      },
-    ],
-  },
-  {
-    label: "المالية",
-    items: [
-      {
-        icon: Wallet,
-        label: "الحسابات والمدفوعات",
-        short: "الحسابات",
-        tab: "accounts",
-        permission: "accounts",
       },
     ],
   },
@@ -163,6 +155,10 @@ export const ADMIN_PAGE_META: Record<
   leads: {
     title: "العملاء المحتملون",
     description: "متابعة التسجيلات الجديدة وتحويلها إلى طلاب.",
+  },
+  waitlist: {
+    title: "قائمة الانتظار",
+    description: "طلبات الانتظار الواردة من بطاقات الكورسات.",
   },
   messaging: {
     title: "المراسلة",
@@ -255,7 +251,6 @@ function DashboardLayoutContent({
   const [location, setLocation] = useLocation();
   const { state, toggleSidebar } = useSidebar();
   const isCollapsed = state === "collapsed";
-  const isMobile = useIsMobile();
   const [today, setToday] = useState("");
   useEffect(() => {
     setToday(
@@ -401,9 +396,31 @@ function DashboardLayoutContent({
         <header className="admin-topbar">
           <div className="admin-topbar-inner">
             <div className="flex min-w-0 items-center gap-3">
-              {isMobile ? (
-                <SidebarTrigger className="admin-icon-btn h-9 w-9" />
-              ) : null}
+              <button
+                type="button"
+                className="admin-sidebar-toggle"
+                onClick={toggleSidebar}
+                aria-expanded={!isCollapsed}
+                aria-label={
+                  isCollapsed
+                    ? "فتح القائمة الجانبية"
+                    : "إغلاق القائمة الجانبية"
+                }
+                title={
+                  isCollapsed
+                    ? "فتح القائمة الجانبية"
+                    : "إغلاق القائمة الجانبية"
+                }
+              >
+                {isCollapsed ? (
+                  <PanelRightOpen className="h-4 w-4" />
+                ) : (
+                  <PanelRightClose className="h-4 w-4" />
+                )}
+                <span className="admin-sidebar-toggle-label">
+                  {isCollapsed ? "فتح القائمة" : "إغلاق القائمة"}
+                </span>
+              </button>
               <div className="min-w-0">
                 <div className="admin-crumb">
                   <span>لوحة الإدارة</span>

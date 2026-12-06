@@ -16,14 +16,29 @@ import { adminProcedure, instructorProcedure, isOwnerUser, leadAccessProcedure, 
 import { clearStudentSessionCookie, readStudentSessionFromRequest, setStudentSessionCookie, signStudentSession } from "./_core/studentSession";
 import { getAdminAnalytics, getInstructorAnalytics, getStudentPerformance, resolveAnalyticsRange } from "./analytics";
 import { notifyAdminAccessRequest } from "./_core/mailer";
+import { tryWriteAudit } from "./audit";
 import { checkRateLimit, rateLimitKey } from "./_core/password";
 import { cloudinaryConfigurationStatus, destroyImage, ownedPublicId, uploadImage } from "./_core/cloudinary";
-import { eq } from "drizzle-orm";
-import { getDb, getStudentByCode, getStudentById, insertStudentWithCourses, listAchievements, listGroups, listStudents, createAccessCode, deleteAchievement, getAchievement, insertAchievement, updateAchievement, listAnnouncements, getActiveAnnouncement, insertAnnouncement, updateAnnouncement, setOnlyAnnouncementEnabled, deleteAnnouncement, listGroupSessions, insertGroupSession, updateGroupSession, deleteGroupSession, deleteSessionsForGroup, listSessionExceptions, insertSessionException, deleteSessionException, listAdminInvites, addAdminInvite, removeAdminInvite, isAllowedAdminEmail, listAccessRequests, upsertAccessRequest, approveAccessRequest, deleteAccessRequest, createPendingAccount, getCredentialByEmail, listInstructors, getInstructor, createInstructorAccount, updateInstructorById, deleteInstructorById, listInstructorGroups, getGroupDetailForInstructor, isSessionAuthorizedForInstructor, isStudentInGroup, upsertEvaluation, listEvaluations, listCourseOfferings, updateCourseOffering, upsertWaitingListRequest, listWaitingListRequests, updateWaitingListStatus, upsertRegistrationRequest, listRegistrationRequests, countPendingRegistrationRequests, updateRegistrationStatus, approveRegistrationRequest, setStudentLessonCompletion, recordQuizAttempt, getStudentLearningRecord, createAssignment, getAssignment, updateAssignment, listAssignmentsForGroup, listGroupSubmissions, getSubmissionWithAssignment, getAssignmentFile, listAssignmentsForStudent, upsertAssignmentSubmission, gradeAssignmentSubmission } from "./db";
+import { eq, inArray } from "drizzle-orm";
+import { getDb, getStudentByCode, getStudentById, insertStudentWithCourses, listAchievements, listGroups, listStudents, createAccessCode, deleteAchievement, getAchievement, insertAchievement, updateAchievement, listAnnouncements, getActiveAnnouncement, insertAnnouncement, updateAnnouncement, setOnlyAnnouncementEnabled, deleteAnnouncement, listGroupSessions, insertGroupSession, updateGroupSession, deleteGroupSession, deleteSessionsForGroup, listSessionExceptions, insertSessionException, deleteSessionException, listAdminInvites, addAdminInvite, removeAdminInvite, isAllowedAdminEmail, listAccessRequests, upsertAccessRequest, approveAccessRequest, deleteAccessRequest, createPendingAccount, getCredentialByEmail, listInstructors, getInstructor, createInstructorAccount, updateInstructorById, deleteInstructorById, listInstructorGroups, getGroupDetailForInstructor, isSessionAuthorizedForInstructor, isStudentInGroup, upsertEvaluation, listEvaluations, listCourseOfferings, updateCourseOffering, upsertWaitingListRequest, listWaitingListRequests, updateWaitingListStatus, getWaitingListRequest, deleteWaitingListRequest, upsertRegistrationRequest, listRegistrationRequests, countPendingRegistrationRequests, updateRegistrationStatus, approveRegistrationRequest, setStudentLessonCompletion, recordQuizAttempt, getStudentLearningRecord, createAssignment, getAssignment, updateAssignment, listAssignmentsForGroup, listGroupSubmissions, getSubmissionWithAssignment, getAssignmentFile, listAssignmentsForStudent, upsertAssignmentSubmission, gradeAssignmentSubmission } from "./db";
 import { findCourseLesson, gradeQuiz, type ServerCourse } from "./curriculum";
 import { AssignmentFileError, validateAssignmentFile } from "./assignmentUpload";
 import { notifyAdminRegistrationRequest } from "./_core/mailer";
-import { groups, students, studentCourses, groupSessions } from "../drizzle/schema";
+import {
+  assignments,
+  assignmentFiles,
+  assignmentSubmissions,
+  groups,
+  groupSessions,
+  payments,
+  quizAttempts,
+  registrationRequests,
+  studentCourses,
+  studentEvaluations,
+  studentProgress,
+  students,
+  subscriptions,
+} from "../drizzle/schema";
 import {
   addLeadEmployee,
   canManageLead,
@@ -1020,10 +1035,32 @@ export const appRouter = router({
     }),
     deleteGroup: adminProcedure.input(z.object({ id: z.number() })).mutation(async ({ input }) => {
       const db = await getDb(); if (!db) throw new Error("Database unavailable");
-      await db.update(students).set({ groupId: null }).where(eq(students.groupId, input.id));
       // The calendar rows and their one-off exceptions have nowhere to point now.
       await deleteSessionsForGroup(input.id);
-      await db.delete(groups).where(eq(groups.id, input.id)); return { success: true };
+      await db.transaction(async tx => {
+        await tx.update(students).set({ groupId: null }).where(eq(students.groupId, input.id));
+        // The group's assignments and their submissions/files go with it; keeping
+        // them would leave rows pointing at a group that no longer exists.
+        const ownedAssignments = await tx
+          .select({ id: assignments.id })
+          .from(assignments)
+          .where(eq(assignments.groupId, input.id));
+        const assignmentIds = ownedAssignments.map(row => row.id);
+        if (assignmentIds.length > 0) {
+          const ownedSubmissions = await tx
+            .select({ id: assignmentSubmissions.id })
+            .from(assignmentSubmissions)
+            .where(inArray(assignmentSubmissions.assignmentId, assignmentIds));
+          const submissionIds = ownedSubmissions.map(row => row.id);
+          if (submissionIds.length > 0) {
+            await tx.delete(assignmentFiles).where(inArray(assignmentFiles.submissionId, submissionIds));
+            await tx.delete(assignmentSubmissions).where(inArray(assignmentSubmissions.id, submissionIds));
+          }
+          await tx.delete(assignments).where(inArray(assignments.id, assignmentIds));
+        }
+        await tx.delete(groups).where(eq(groups.id, input.id));
+      });
+      return { success: true };
     }),
     createStudent: adminProcedure.input(z.object({ name: z.string().min(2), email: z.string().email().optional().or(z.literal("")), phone: phoneSchema, groupId: z.number().nullable().optional(), courses: z.array(courseSchema).min(1) })).mutation(async ({ input }) => {
       const db = await getDb(); if (!db) throw new Error("Database unavailable");
@@ -1048,8 +1085,43 @@ export const appRouter = router({
     }),
     deleteStudent: adminProcedure.input(z.object({ id: z.number() })).mutation(async ({ input }) => {
       const db = await getDb(); if (!db) throw new Error("Database unavailable");
-      await db.delete(studentCourses).where(eq(studentCourses.studentId, input.id));
-      await db.delete(students).where(eq(students.id, input.id)); return { success: true };
+      await db.transaction(async tx => {
+        // Financial rows are receipts, not personal data: never erase them as a
+        // side effect of deleting a profile. The admin must settle them first.
+        const [subscription] = await tx
+          .select({ id: subscriptions.id })
+          .from(subscriptions)
+          .where(eq(subscriptions.studentId, input.id))
+          .limit(1);
+        const [payment] = await tx
+          .select({ id: payments.id })
+          .from(payments)
+          .where(eq(payments.studentId, input.id))
+          .limit(1);
+        if (subscription || payment) {
+          throw new TRPCError({
+            code: "PRECONDITION_FAILED",
+            message: "هذا الطالب له سجلات مالية. أوقف حسابه أو راجع اشتراكاته ومدفوعاته قبل الحذف.",
+          });
+        }
+        const ownedSubmissions = await tx
+          .select({ id: assignmentSubmissions.id })
+          .from(assignmentSubmissions)
+          .where(eq(assignmentSubmissions.studentId, input.id));
+        const submissionIds = ownedSubmissions.map(row => row.id);
+        if (submissionIds.length > 0) {
+          await tx.delete(assignmentFiles).where(inArray(assignmentFiles.submissionId, submissionIds));
+          await tx.delete(assignmentSubmissions).where(inArray(assignmentSubmissions.id, submissionIds));
+        }
+        await tx.delete(studentCourses).where(eq(studentCourses.studentId, input.id));
+        await tx.delete(studentEvaluations).where(eq(studentEvaluations.studentId, input.id));
+        await tx.delete(quizAttempts).where(eq(quizAttempts.studentId, input.id));
+        await tx.delete(studentProgress).where(eq(studentProgress.studentId, input.id));
+        // Registration requests stay as history; just detach the deleted profile.
+        await tx.update(registrationRequests).set({ studentId: null }).where(eq(registrationRequests.studentId, input.id));
+        await tx.delete(students).where(eq(students.id, input.id));
+      });
+      return { success: true };
     }),
     // ── Course availability ─────────────────────────────────────────────────
     courseOfferings: adminProcedure.query(() => listCourseOfferings()),
@@ -1086,6 +1158,41 @@ export const appRouter = router({
       .input(z.object({ id: z.number().int().positive(), status: z.enum(["pending", "contacted", "enrolled"]) }))
       .mutation(async ({ input }) => {
         await updateWaitingListStatus(input.id, input.status);
+        return { success: true };
+      }),
+    /**
+     * Removes a waiting-list request. The caller must repeat the request's own
+     * name, so a stray click or a stale row id cannot delete a real family's
+     * request. An enrolled request is history and is not deletable here.
+     */
+    deleteWaitingList: adminProcedure
+      .input(z.object({ id: z.number().int().positive(), confirmName: z.string().trim().min(1) }))
+      .mutation(async ({ input, ctx }) => {
+        const entry = await getWaitingListRequest(input.id);
+        if (!entry) {
+          throw new TRPCError({ code: "NOT_FOUND", message: "طلب قائمة الانتظار غير موجود" });
+        }
+        if (entry.status === "enrolled") {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: "لا يمكن حذف طلب تم تسجيله. احتفظ به للسجل.",
+          });
+        }
+        if (entry.name.trim() !== input.confirmName.trim()) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: "اسم التأكيد لا يطابق اسم الطلب.",
+          });
+        }
+        await deleteWaitingListRequest(entry.id);
+        await tryWriteAudit({
+          actorUserId: ctx.user.id,
+          action: "waitlist.deleted",
+          entityType: "course_waiting_list",
+          entityId: entry.id,
+          metadata: { course: entry.course, status: entry.status },
+          ipAddress: ctx.req.ip ?? null,
+        });
         return { success: true };
       }),
     // ── Achievements ─────────────────────────────────────────────────────────
@@ -1228,8 +1335,19 @@ export const appRouter = router({
         }
         return { success: true };
       }),
-    deleteInstructor: adminProcedure.input(z.object({ id: z.number().int().positive() })).mutation(async ({ input }) => {
+    deleteInstructor: adminProcedure.input(z.object({ id: z.number().int().positive() })).mutation(async ({ input, ctx }) => {
+      const instructor = await getInstructor(input.id);
       await deleteInstructorById(input.id);
+      await tryWriteAudit({
+        actorUserId: ctx.user.id,
+        action: "instructor.deleted",
+        entityType: "instructor",
+        entityId: input.id,
+        metadata: instructor
+          ? { email: instructor.email, name: instructor.name, active: instructor.active }
+          : null,
+        ipAddress: ctx.req.ip ?? null,
+      });
       return { success: true };
     }),
   }),

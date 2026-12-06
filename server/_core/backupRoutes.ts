@@ -13,6 +13,7 @@ import {
   listExcelBackups,
   runExcelBackup,
 } from "./excelBackup";
+import { googleBackupSheetStatusVerified } from "./googleBackupSheet";
 import { sdk } from "./sdk";
 
 async function adminOnly(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -40,13 +41,18 @@ async function sendBackup(res: Response, file: { path: string; name: string; byt
 
 export function registerBackupRoutes(app: Express): void {
   app.get("/api/admin/backups", adminOnly, async (_req, res) => {
-    const [backups, latest] = await Promise.all([listExcelBackups(), latestExcelBackup()]);
+    const [backups, latest, sheet] = await Promise.all([
+      listExcelBackups(),
+      latestExcelBackup(),
+      googleBackupSheetStatusVerified(),
+    ]);
     res.setHeader("Cache-Control", "no-store");
     res.json({
       backups,
       latest: latest
         ? { name: latest.name, bytes: latest.bytes, createdAt: latest.createdAt }
         : null,
+      sheet,
     });
   });
 

@@ -1,0 +1,280 @@
+/*
+ * All screen rules are scoped under .idev-certificate / .idev-certificate-preview.
+ * The print rules are gated by .idev-certificate-print-mode on <html>, which is
+ * only present while the Download / Print action is running.
+ */
+
+.idev-certificate-preview {
+  position: relative;
+  width: 100%;
+  max-width: 1123px;
+  margin-inline: auto;
+  aspect-ratio: 1123 / 794;
+  overflow: hidden;
+  background: #fff;
+  box-shadow: 0 24px 65px -38px rgba(15, 23, 42, 0.7);
+}
+
+.idev-certificate-preview__canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1123px;
+  height: 794px;
+  transform-origin: top left;
+}
+
+.idev-certificate {
+  position: relative;
+  width: 1123px;
+  height: 794px;
+  overflow: hidden;
+  background: #fff;
+  box-sizing: border-box;
+  direction: ltr;
+  text-align: left;
+  font-family: "Playfair Display", Georgia, serif;
+  font-weight: 400;
+  line-height: normal;
+  color: #2b3350;
+}
+
+.idev-certificate *,
+.idev-certificate *::before,
+.idev-certificate *::after {
+  box-sizing: border-box;
+  margin: 0;
+}
+
+.idev-certificate__frame {
+  position: absolute;
+  inset: 28px;
+  border: 1.5px solid #b9bfd6;
+  pointer-events: none;
+}
+
+.idev-certificate__corner {
+  position: absolute;
+  width: 360px;
+  height: 160px;
+}
+
+.idev-certificate__corner--tl {
+  top: 28px;
+  left: 28px;
+}
+
+.idev-certificate__corner--br {
+  right: 29px;
+  bottom: 29px;
+  transform: rotate(180deg);
+}
+
+.idev-certificate__shield {
+  position: absolute;
+  top: 70px;
+  right: 60px;
+  width: 70px;
+}
+
+.idev-certificate h1 {
+  position: absolute;
+  top: 110px;
+  width: 100%;
+  text-align: center;
+  font-size: 84px;
+  font-weight: 400;
+  line-height: normal;
+  letter-spacing: 2px;
+  color: #2b3350;
+}
+
+.idev-certificate h2 {
+  position: absolute;
+  top: 218px;
+  width: 100%;
+  padding-left: 18px;
+  text-align: center;
+  font-family: "Cinzel", serif;
+  font-size: 38px;
+  font-weight: 700;
+  line-height: normal;
+  letter-spacing: 18px;
+  color: #1f4a96;
+}
+
+.idev-certificate__ornament {
+  position: absolute;
+  top: 296px;
+  left: 50%;
+  width: 180px;
+  transform: translateX(-50%);
+}
+
+.idev-certificate__presented {
+  position: absolute;
+  top: 328px;
+  width: 100%;
+  text-align: center;
+  font-size: 19px;
+  letter-spacing: 1.5px;
+}
+
+.idev-certificate__name {
+  position: absolute;
+  top: 385px;
+  right: 210px;
+  left: 210px;
+  height: 76px;
+  overflow: hidden;
+  border-bottom: 3px solid #2b3350;
+  text-align: center;
+  white-space: nowrap;
+  font-family: "Great Vibes", cursive;
+  font-size: 56px;
+  font-weight: 400;
+  line-height: 70px;
+  color: #1f4a96;
+}
+
+.idev-certificate__name-text {
+  display: inline-block;
+  line-height: inherit;
+  white-space: nowrap;
+}
+
+.idev-certificate--arabic .idev-certificate__name {
+  /* Cairo's descenders are deeper than Great Vibes. Lift the line while keeping
+     the signature rule at exactly the same y position as the original design. */
+  top: 378px;
+  height: 83px;
+  font-family: "Cairo", "Noto Naskh Arabic", "Segoe UI", Tahoma, sans-serif;
+  font-weight: 600;
+}
+
+.idev-certificate__text {
+  position: absolute;
+  top: 490px;
+  right: 210px;
+  left: 210px;
+  text-align: center;
+  overflow-wrap: break-word;
+  font-family: Arial, Helvetica, sans-serif;
+  font-size: 20px;
+  line-height: 32px;
+}
+
+.idev-certificate__course {
+  font-weight: 700;
+  color: #1f4a96;
+}
+
+.idev-certificate__signature {
+  position: absolute;
+  top: 590px;
+  width: 240px;
+  text-align: center;
+}
+
+.idev-certificate__signature--left {
+  left: 200px;
+}
+
+.idev-certificate__signature--right {
+  right: 200px;
+}
+
+.idev-certificate__signature-name {
+  height: 44px;
+  font-family: "Great Vibes", cursive;
+  font-size: 30px;
+}
+
+.idev-certificate__signature-role {
+  padding-top: 8px;
+  border-top: 1.5px solid #2b3350;
+  font-size: 17px;
+  letter-spacing: 1px;
+}
+
+.idev-certificate__seal {
+  position: absolute;
+  top: 580px;
+  left: 50%;
+  width: 132px;
+  height: 132px;
+  border-radius: 50%;
+  object-fit: cover;
+  box-shadow: 0 0 0 6px #c5cbd8;
+  transform: translateX(-50%);
+}
+
+.idev-certificate__date {
+  position: absolute;
+  bottom: 56px;
+  left: 0;
+  width: 100%;
+  text-align: center;
+  font-size: 13px;
+  color: #777;
+}
+
+/* Print-only copy. It is always laid out (so the name can be measured) but
+   parked off-screen until the print action reveals it. */
+.idev-certificate-print-portal {
+  position: fixed;
+  top: 0;
+  left: -20000px;
+  width: 1123px;
+  height: 794px;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
+  background: #fff;
+  z-index: -1;
+}
+
+/* The @page rule is injected by the print action (not kept here) so printing
+   another page in the app keeps its own orientation and margins. */
+
+@media print {
+  html.idev-certificate-print-mode,
+  html.idev-certificate-print-mode body {
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #fff !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  html.idev-certificate-print-mode body > :not(.idev-certificate-print-portal) {
+    display: none !important;
+  }
+
+  html.idev-certificate-print-mode .idev-certificate-print-portal {
+    position: static !important;
+    top: auto !important;
+    left: auto !important;
+    z-index: auto !important;
+    display: block !important;
+    width: 297mm !important;
+    height: 210mm !important;
+    overflow: hidden !important;
+    visibility: visible !important;
+    pointer-events: auto !important;
+    background: #fff !important;
+  }
+
+  html.idev-certificate-print-mode
+    .idev-certificate-print-portal
+    .idev-certificate {
+    transform: scale(0.99957);
+    transform-origin: top left;
+  }
+
+  html.idev-certificate-print-mode .idev-certificate,
+  html.idev-certificate-print-mode .idev-certificate * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+}

@@ -45,7 +45,7 @@ function SubmissionGrader({
   const [feedback, setFeedback] = useState(submission.feedback ?? "");
   const gradeMutation = trpc.instructor.gradeSubmission.useMutation({
     onSuccess: () => {
-      toast.success("Grade saved");
+      toast.success("تم حفظ الدرجة");
       onSaved();
     },
     onError: error => toast.error(error.message),
@@ -56,11 +56,11 @@ function SubmissionGrader({
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <span className="font-semibold">{submission.studentName}</span>
         <Badge variant={submission.status === "graded" ? "default" : "secondary"}>
-          {submission.status === "graded" ? "Graded" : "Submitted"}
+          {submission.status === "graded" ? "تم التصحيح" : "تم التسليم"}
         </Badge>
-        {submission.late ? <Badge variant="destructive">Late</Badge> : null}
+        {submission.late ? <Badge variant="destructive">متأخر</Badge> : null}
         <span className="text-xs text-muted-foreground">
-          {new Date(submission.submittedAt).toLocaleString()}
+          {new Date(submission.submittedAt).toLocaleString("ar-EG")}
         </span>
       </div>
       {submission.textResponse ? (
@@ -79,7 +79,7 @@ function SubmissionGrader({
       ) : null}
       <div className="mt-3 grid gap-2 sm:grid-cols-[120px_1fr_auto] sm:items-end">
         <div>
-          <Label htmlFor={`grade-${submission.id}`} className="mb-1 block text-xs">Grade / {maxGrade}</Label>
+          <Label htmlFor={`grade-${submission.id}`} className="mb-1 block text-xs">الدرجة / {maxGrade}</Label>
           <Input
             id={`grade-${submission.id}`}
             type="number"
@@ -91,14 +91,14 @@ function SubmissionGrader({
           />
         </div>
         <div>
-          <Label htmlFor={`feedback-${submission.id}`} className="mb-1 block text-xs">Feedback</Label>
+          <Label htmlFor={`feedback-${submission.id}`} className="mb-1 block text-xs">ملاحظات</Label>
           <Textarea
             id={`feedback-${submission.id}`}
             value={feedback}
             onChange={event => setFeedback(event.target.value)}
             rows={1}
             className="min-h-10 rounded-xl"
-            placeholder="Optional feedback"
+            placeholder="ملاحظات اختيارية"
           />
         </div>
         <Button
@@ -108,14 +108,14 @@ function SubmissionGrader({
           onClick={() => {
             const value = Number(grade);
             if (!Number.isInteger(value) || value < 0 || value > maxGrade) {
-              toast.error(`Enter a grade between 0 and ${maxGrade}`);
+              toast.error(`اكتب درجة بين 0 و ${maxGrade}`);
               return;
             }
             gradeMutation.mutate({ submissionId: submission.id, grade: value, feedback });
           }}
         >
           {gradeMutation.isPending ? <Loader2 className="me-2 h-4 w-4 animate-spin" /> : <Save className="me-2 h-4 w-4" />}
-          {gradeMutation.isPending ? "Saving…" : submission.status === "graded" ? "Update grade" : "Grade"}
+          {gradeMutation.isPending ? "جارٍ الحفظ…" : submission.status === "graded" ? "تحديث الدرجة" : "تصحيح"}
         </Button>
       </div>
     </div>
@@ -130,7 +130,7 @@ export default function InstructorAssignments({ groupId, courses, sessions }: Pr
   });
   const create = trpc.instructor.createAssignment.useMutation({
     onSuccess: () => {
-      toast.success("Assignment created");
+      toast.success("تم إنشاء الواجب");
       setOpen(false);
       reset();
       utils.instructor.assignments.invalidate({ groupId });
@@ -157,16 +157,16 @@ export default function InstructorAssignments({ groupId, courses, sessions }: Pr
 
   const submit = () => {
     if (title.trim().length < 2) {
-      toast.error("Write a title");
+      toast.error("اكتب عنوانًا");
       return;
     }
     if (instructions.trim().length < 10) {
-      toast.error("Write the assignment instructions");
+      toast.error("اكتب تعليمات الواجب");
       return;
     }
     const parsedMax = Number(maxGrade);
     if (!Number.isInteger(parsedMax) || parsedMax < 1) {
-      toast.error("Max grade must be a positive number");
+      toast.error("الدرجة النهائية يجب أن تكون رقمًا موجبًا");
       return;
     }
     create.mutate({
@@ -188,15 +188,15 @@ export default function InstructorAssignments({ groupId, courses, sessions }: Pr
         <div>
           <CardTitle className="flex items-center gap-2">
             <FileText className="h-5 w-5 text-primary" />
-            Assignments
+            الواجبات
           </CardTitle>
           <p className="mt-1 text-sm text-muted-foreground">
-            Create homework, review submissions, and record grades. Totals feed the Homework figure in Performance.
+            أنشئ واجبات وراجع التسليمات وسجّل الدرجات. الإجمالي يظهر في رقم الواجب داخل الأداء.
           </p>
         </div>
         <Button type="button" className="rounded-2xl" onClick={() => setOpen(value => !value)}>
           <Plus className="me-2 h-4 w-4" />
-          New assignment
+          واجب جديد
         </Button>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -204,15 +204,15 @@ export default function InstructorAssignments({ groupId, courses, sessions }: Pr
           <div className="rounded-2xl border border-primary/20 bg-primary/5 p-4">
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="sm:col-span-2">
-                <Label htmlFor="assignment-title" className="mb-1 block text-xs">Title *</Label>
+                <Label htmlFor="assignment-title" className="mb-1 block text-xs">العنوان *</Label>
                 <Input id="assignment-title" value={title} onChange={event => setTitle(event.target.value)} />
               </div>
               <div className="sm:col-span-2">
-                <Label htmlFor="assignment-instructions" className="mb-1 block text-xs">Instructions *</Label>
+                <Label htmlFor="assignment-instructions" className="mb-1 block text-xs">التعليمات *</Label>
                 <Textarea id="assignment-instructions" value={instructions} onChange={event => setInstructions(event.target.value)} rows={3} />
               </div>
               <div>
-                <Label className="mb-1 block text-xs">Course</Label>
+                <Label className="mb-1 block text-xs">الكورس</Label>
                 <Select value={course} onValueChange={setCourse}>
                   <SelectTrigger className="h-10 rounded-xl"><SelectValue /></SelectTrigger>
                   <SelectContent>
@@ -221,45 +221,45 @@ export default function InstructorAssignments({ groupId, courses, sessions }: Pr
                 </Select>
               </div>
               <div>
-                <Label className="mb-1 block text-xs">Session (optional)</Label>
+                <Label className="mb-1 block text-xs">الحصة (اختياري)</Label>
                 <Select value={sessionId} onValueChange={setSessionId}>
                   <SelectTrigger className="h-10 rounded-xl"><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="none">No specific session</SelectItem>
+                    <SelectItem value="none">بدون حصة محددة</SelectItem>
                     {sessions.map(session => (
                       <SelectItem key={session.id} value={String(session.id)}>
-                        {`Session #${session.id} · ${session.startTime}–${session.endTime}`}
+                        {`حصة #${session.id} · ${session.startTime}–${session.endTime}`}
                       </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
               </div>
               <div>
-                <Label htmlFor="assignment-due" className="mb-1 block text-xs">Due date (optional)</Label>
+                <Label htmlFor="assignment-due" className="mb-1 block text-xs">آخر موعد (اختياري)</Label>
                 <Input id="assignment-due" type="datetime-local" value={dueAt} onChange={event => setDueAt(event.target.value)} className="h-10 rounded-xl" />
               </div>
               <div>
-                <Label htmlFor="assignment-max" className="mb-1 block text-xs">Max grade</Label>
+                <Label htmlFor="assignment-max" className="mb-1 block text-xs">الدرجة النهائية</Label>
                 <Input id="assignment-max" type="number" min={1} max={1000} value={maxGrade} onChange={event => setMaxGrade(event.target.value)} className="h-10 rounded-xl" />
               </div>
             </div>
             <div className="mt-3 flex gap-2">
               <Button type="button" className="rounded-xl" disabled={create.isPending} onClick={submit}>
                 {create.isPending ? <Loader2 className="me-2 h-4 w-4 animate-spin" /> : <Plus className="me-2 h-4 w-4" />}
-                {create.isPending ? "Creating…" : "Create assignment"}
+                {create.isPending ? "جارٍ الإنشاء…" : "إنشاء الواجب"}
               </Button>
-              <Button type="button" variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
+              <Button type="button" variant="ghost" onClick={() => setOpen(false)}>إلغاء</Button>
             </div>
           </div>
         ) : null}
 
         {list.isLoading ? (
-          <p className="text-sm text-muted-foreground">Loading assignments…</p>
+          <p className="text-sm text-muted-foreground">جارٍ تحميل الواجبات…</p>
         ) : list.isError ? (
-          <p className="text-sm text-destructive">Could not load assignments.</p>
+          <p className="text-sm text-destructive">تعذر تحميل الواجبات.</p>
         ) : assignments.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
-            No assignments yet. Create the first one above.
+            لا توجد واجبات بعد. أنشئ أول واجب من الأعلى.
           </div>
         ) : (
           assignments.map(assignment => (
@@ -268,17 +268,17 @@ export default function InstructorAssignments({ groupId, courses, sessions }: Pr
                 <h3 className="font-bold">{assignment.title}</h3>
                 <Badge variant="secondary">{assignment.course}</Badge>
                 <span className="text-xs text-muted-foreground">
-                  {assignment.dueAt ? `Due ${new Date(assignment.dueAt).toLocaleString()}` : "No deadline"}
+                  {assignment.dueAt ? `الاستحقاق ${new Date(assignment.dueAt).toLocaleString("ar-EG")}` : "بدون موعد نهائي"}
                 </span>
                 <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
                   <CheckCircle2 className="h-3.5 w-3.5" />
-                  {assignment.submissions.length} submission{assignment.submissions.length === 1 ? "" : "s"}
+                  {assignment.submissions.length} تسليم
                 </span>
               </div>
               <p className="mt-2 whitespace-pre-wrap text-sm text-muted-foreground">{assignment.instructions}</p>
               {assignment.submissions.length === 0 ? (
                 <p className="mt-3 rounded-xl bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
-                  No student has submitted this assignment yet.
+                  لم يسلم أي طالب هذا الواجب بعد.
                 </p>
               ) : (
                 assignment.submissions.map(submission => (

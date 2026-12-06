@@ -41,9 +41,13 @@ function readPassword(req: Request): string {
   return String(readBody(req).password ?? "");
 }
 
-function issueSession(req: Request, res: Response, user: { openId: string; name: string | null }) {
+function issueSession(
+  req: Request,
+  res: Response,
+  user: { openId: string; name: string | null; credential?: string },
+) {
   return sdk
-    .createSessionToken(user.openId, { name: user.name ?? "" })
+    .createSessionToken(user.openId, { name: user.name ?? "", credential: user.credential })
     .then(sessionToken => {
       const cookieOptions = getSessionCookieOptions(req);
       res.cookie(COOKIE_NAME, sessionToken, { ...cookieOptions, maxAge: ONE_YEAR_MS });
@@ -81,6 +85,7 @@ async function registerAccount(req: Request, res: Response) {
   const openId = db.openIdForEmail(email);
   const existingUser = await db.getUserByOpenId(openId);
   const { hash, salt } = hashPassword(password);
+  const credential = db.credentialFingerprint(hash, salt);
 
   await db.upsertCredential({ email, passwordHash: hash, salt });
   // Typing an address proves nothing, so signing up never inherits the admin
@@ -98,7 +103,11 @@ async function registerAccount(req: Request, res: Response) {
   });
 
   const user = await db.getUserByOpenId(openId);
-  const sessionToken = await issueSession(req, res, { openId, name: user?.name ?? null });
+  const sessionToken = await issueSession(req, res, {
+    openId,
+    name: user?.name ?? null,
+    credential,
+  });
 
   res.json({ success: true, user: user ?? null, token: sessionToken });
 }
@@ -136,6 +145,10 @@ async function loginWithPassword(req: Request, res: Response) {
 
   clearRateLimit(limitKey);
 
+  const credentialFingerprint = db.credentialFingerprint(
+    credential.passwordHash,
+    credential.salt,
+  );
   const openId = db.openIdForEmail(email);
   const signedInAt = new Date();
   let user = await db.getUserByOpenId(openId);
@@ -160,7 +173,22 @@ async function loginWithPassword(req: Request, res: Response) {
     await db.upsertUser({ openId, lastSignedIn: signedInAt });
   }
 
-  const sessionToken = await issueSession(req, res, { openId, name: user?.name ?? null });
+  // Deactivation is a login barrier, not just a dashboard barrier. Otherwise a
+  // disabled instructor can still mint a valid session and keep calling any
+  // non-instructor endpoint that trusts the account role.
+  if (user?.role === "instructor") {
+    const instructor = await db.getInstructorByUserId(user.id);
+    if (!instructor || !instructor.active) {
+      res.status(403).json({ error: "This account is disabled. Contact the academy." });
+      return;
+    }
+  }
+
+  const sessionToken = await issueSession(req, res, {
+    openId,
+    name: user?.name ?? null,
+    credential: credentialFingerprint,
+  });
 
   res.json({ success: true, user: user ?? null, token: sessionToken });
 }

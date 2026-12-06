@@ -1,87 +1,93 @@
-import { Award, Download, Loader2, Sparkles } from "lucide-react";
+import { useId, useState } from "react";
+import { Award, Loader2, Printer } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import Certificate, { printCertificate } from "@/components/Certificate";
 
 type CertificateClaimProps = {
+  studentName: string;
   courseName: string;
-  sessionCount: number;
-  monthCount: number;
   complete: boolean;
-  busy: boolean;
-  issued: boolean;
-  onDownload: () => void;
 };
 
-const TONES = {
-  Python: {
-    shell: "border-violet-500/30 bg-gradient-to-br from-violet-500/12 via-card to-card",
-    icon: "bg-violet-500/12 text-violet-500",
-    glow: "text-violet-500/25",
-  },
-  Scratch: {
-    shell: "border-pink-500/30 bg-gradient-to-br from-pink-500/12 via-card to-card",
-    icon: "bg-pink-500/12 text-pink-500",
-    glow: "text-pink-500/25",
-  },
-  Web: {
-    shell: "border-cyan-500/30 bg-gradient-to-br from-cyan-500/15 via-card to-card",
-    icon: "bg-cyan-500/10 text-cyan-500",
-    glow: "text-cyan-500/25",
-  },
-} as const;
-
-const TONE = TONES.Web;
-
 /**
- * Certificate call-to-action. Rendered inside the course progress card and
- * revealed the moment the curriculum hits 100%.
+ * The course-completion certificate panel. It appears only at 100% and shows
+ * the real certificate, followed by the browser print / Save as PDF action.
  */
 export default function CertificateClaim({
+  studentName,
   courseName,
-  sessionCount,
-  monthCount,
   complete,
-  busy,
-  issued,
-  onDownload,
 }: CertificateClaimProps) {
+  const headingId = useId();
+  const [busy, setBusy] = useState(false);
+  const displayName = studentName?.trim() || "Student";
+  const displayCourse = courseName?.trim() || "Course";
+
   if (!complete) return null;
 
+  const handlePrint = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await printCertificate({
+        studentName: displayName,
+        courseName: displayCourse,
+      });
+    } catch (error) {
+      console.error("[certificate] print failed", error);
+      toast.error("The print dialog could not open. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
-    <div className={`relative mt-6 overflow-hidden rounded-2xl border p-5 ${TONE.shell}`}>
-      <Award className={`pointer-events-none absolute -bottom-4 -end-3 h-24 w-24 ${TONE.glow}`} />
-      <div className="relative flex flex-wrap items-center gap-4">
-        <div className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl ${TONE.icon}`}>
-          <Sparkles className="h-6 w-6" />
-        </div>
-        <div className="min-w-0 flex-1">
-          <div className="font-semibold">
-            {issued ? "Your certificate is ready" : "Curriculum complete!"}
+    <section
+      className="relative mt-6 overflow-hidden rounded-2xl border border-primary/25 bg-gradient-to-br from-primary/12 via-card to-card p-4 sm:p-6"
+      aria-labelledby={headingId}
+    >
+      <Award className="pointer-events-none absolute -bottom-4 -end-3 h-24 w-24 text-primary/15" />
+
+      <div className="relative flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex min-w-0 items-start gap-3">
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-primary/12 text-primary">
+            <Award className="h-6 w-6" />
           </div>
-          <p className="text-sm text-muted-foreground">
-            {issued
-              ? `A signed ${courseName} certificate with your name and the iDeveloper logo.`
-              : `All ${sessionCount} sessions are done. Your ${courseName} certificate is being prepared with your name on it.`}
-          </p>
+          <div className="min-w-0">
+            <h3 id={headingId} className="text-lg font-bold">
+              Certificate of achievement
+            </h3>
+            <p className="mt-1 text-sm leading-6 text-muted-foreground">
+              Congratulations, {displayName}. Your {displayCourse} certificate
+              is ready.
+            </p>
+          </div>
         </div>
+
         <Button
           type="button"
-          className="h-11 shrink-0 rounded-2xl"
-          onClick={onDownload}
+          className="h-11 w-full shrink-0 rounded-2xl sm:w-auto"
+          onClick={handlePrint}
           disabled={busy}
         >
           {busy ? (
             <Loader2 className="me-2 h-4 w-4 animate-spin" />
           ) : (
-            <Download className="me-2 h-4 w-4" />
+            <Printer className="me-2 h-4 w-4" />
           )}
-          {issued ? "Download again" : "Download certificate"}
+          Download / Print
         </Button>
       </div>
-      {monthCount > 0 ? (
-        <p className="relative mt-3 text-xs text-muted-foreground">
-          {courseName} · {sessionCount} sessions · {monthCount} months · PDF, generated in your browser
-        </p>
-      ) : null}
-    </div>
+
+      <div className="relative mt-5">
+        <Certificate studentName={displayName} courseName={displayCourse} />
+      </div>
+
+      <p className="relative mt-3 text-xs leading-5 text-muted-foreground">
+        Opens the print dialog — choose “Save as PDF”. Use A4 landscape, no
+        margins, and turn on background graphics for the exact design.
+      </p>
+    </section>
   );
 }

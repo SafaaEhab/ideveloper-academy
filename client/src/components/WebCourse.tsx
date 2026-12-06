@@ -21,9 +21,7 @@ import CurriculumFigure from "@/components/CurriculumFigure";
 import HomeworkBoard from "@/components/HomeworkBoard";
 import LessonArt, { MarkMini } from "@/components/LessonArt";
 import WebCodeRunner, { runsByItself } from "@/components/WebCodeRunner";
-import { useCourseCertificate } from "@/hooks/useCourseCertificate";
 import { trpc, LIVE_REFETCH_INTERVAL } from "@/lib/trpc";
-import { CERTIFICATE_COURSES } from "@/lib/certificateCourses";
 import {
   allWebLessons,
   curriculumPhases,
@@ -34,7 +32,6 @@ import {
 
 const text = {
   curriculum: "Curriculum map",
-  sub: "A six-month journey from your first tag to interactive web pages",
   roadmap: "Six-month roadmap",
   phase: "Phase",
   lesson: "Session",
@@ -302,14 +299,6 @@ export default function WebCourse({ studentName, accessCode }: WebCourseProps) {
       ? 0
       : Math.round((validCompletedLessons.length / allWebLessons.length) * 100);
 
-  const certificateCourse = CERTIFICATE_COURSES.Web;
-  const certificate = useCourseCertificate({
-    studentName,
-    accessCode,
-    isComplete: completionPercent === 100,
-    course: certificateCourse,
-  });
-
   const quizScore = selectedLesson
     ? selectedLesson.quiz.reduce(
         (score, item, index) =>
@@ -415,14 +404,13 @@ export default function WebCourse({ studentName, accessCode }: WebCourseProps) {
   }
 
   return (
-    <div className="grid gap-4">
+    <div dir="ltr" className="grid gap-4 text-left">
       <Card className="overflow-hidden rounded-[2rem] border-primary/20 bg-gradient-to-br from-primary/15 via-card to-card">
         <CardContent className="p-6 md:p-8">
           <div className="flex items-start justify-between gap-4">
             <div>
               <Badge className="rounded-full">{`Web · ${WEB_MONTHS} months`}</Badge>
               <h2 className="mt-4 text-2xl font-bold sm:text-3xl">{text.curriculum}</h2>
-              <p className="mt-2 max-w-xl text-sm text-muted-foreground sm:text-base">{text.sub}</p>
             </div>
             <div className="hidden rounded-2xl bg-primary/10 p-4 text-primary sm:block">
               <Trophy className="h-7 w-7" />
@@ -434,13 +422,9 @@ export default function WebCourse({ studentName, accessCode }: WebCourseProps) {
           </div>
           <Progress value={completionPercent} className="mt-2 h-3" />
           <CertificateClaim
-            courseName={certificateCourse.courseName}
-            sessionCount={certificateCourse.sessionCount}
-            monthCount={certificateCourse.monthCount}
-            complete={certificate.canClaim}
-            busy={certificate.busy}
-            issued={certificate.issued}
-            onDownload={certificate.download}
+            studentName={studentName?.trim() || "Student"}
+            courseName="Web"
+            complete={completionPercent === 100}
           />
         </CardContent>
       </Card>

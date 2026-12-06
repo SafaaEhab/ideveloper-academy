@@ -25,6 +25,9 @@ export default function CoursesPage() {
   const statusByCourse = new Map(
     (offerings.data ?? []).map(item => [item.course, item.status]),
   );
+  // Same fallback as the home page: when the availability API is unreachable,
+  // keep the WhatsApp enquiry link instead of a disabled "Checking…" button.
+  const availabilityUnavailable = offerings.isError;
 
   return (
     <SiteLayout>
@@ -76,9 +79,9 @@ export default function CoursesPage() {
                       <h2 className="text-lg font-bold" dir="ltr">
                         {course.title}
                       </h2>
-                      {status ? (
+                      {status && !availabilityUnavailable ? (
                         <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary">
-                          {status === "live" ? "Live" : status === "waiting_list" ? "Waiting list" : "Coming soon"}
+                          {status === "live" ? "متاح" : status === "waiting_list" ? "قائمة انتظار" : "قريبًا"}
                         </span>
                       ) : null}
                     </div>
@@ -90,7 +93,7 @@ export default function CoursesPage() {
                       ))}
                     </div>
                     <p className="mt-4 flex-1 text-sm leading-7 text-muted-foreground">{course.description}</p>
-                    {status === "live" ? (
+                    {status === "live" || availabilityUnavailable ? (
                       <a
                         href={buildCourseEnquiryLink(course.title)}
                         target="_blank"
@@ -107,7 +110,7 @@ export default function CoursesPage() {
                         disabled={!status}
                         onClick={() => setWaitCourse(course.title)}
                       >
-                        {status ? "Join waiting list" : "Checking availability…"}
+                        {status ? "سجّل في قائمة الانتظار" : "جارٍ التحقق من التوفر…"}
                       </Button>
                     )}
                   </div>

@@ -23,7 +23,7 @@ export const userCredentials = mysqlTable("user_credentials", {
   passwordHash: varchar("passwordHash", { length: 128 }).notNull(),
   salt: varchar("salt", { length: 64 }).notNull(),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
-  updatedAt: timestamp("updatedAt").onUpdateNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
 });
 
 // قائمة المسموح لهم بالدخول على لوحة الأدمن — بديل قاعدة البيانات لمتغير
@@ -46,7 +46,7 @@ export const accessRequests = mysqlTable("access_requests", {
   name: varchar("name", { length: 120 }),
   note: varchar("note", { length: 500 }),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
-  updatedAt: timestamp("updatedAt").onUpdateNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
 });
 
 // المدربون — instructor profiles. Each row is tied to a real `users` account
@@ -130,7 +130,7 @@ export const groupSessions = mysqlTable("academy_group_sessions", {
   // Null means "unassigned"; the admin picks from existing instructors only.
   instructorId: int("instructorId"),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
-  updatedAt: timestamp("updatedAt").onUpdateNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
 });
 
 // استثناءات — one-off changes to a single week. A cancelled class on a holiday, or
@@ -148,7 +148,7 @@ export const sessionExceptions = mysqlTable("academy_session_exceptions", {
   startTime: varchar("startTime", { length: 5 }),
   endTime: varchar("endTime", { length: 5 }),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
-  updatedAt: timestamp("updatedAt").onUpdateNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
 });
 
 // تقييمات الطلاب — one row per student, per timetable session, per date. The
@@ -178,7 +178,7 @@ export const studentEvaluations = mysqlTable(
     // The `users.id` of whoever recorded it — provenance, not for display.
     recordedBy: int("recordedBy"),
     createdAt: timestamp("createdAt").defaultNow().notNull(),
-    updatedAt: timestamp("updatedAt").onUpdateNow().notNull(),
+    updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
   },
   table => [
     uniqueIndex("evaluation_per_occurrence").on(
@@ -246,7 +246,7 @@ export const courseOfferings = mysqlTable("academy_course_offerings", {
     .default("coming_soon")
     .notNull(),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
-  updatedAt: timestamp("updatedAt").onUpdateNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
 });
 
 // Waiting-list requests collected from the public course cards. A phone number
@@ -265,7 +265,7 @@ export const courseWaitingList = mysqlTable(
       .default("pending")
       .notNull(),
     createdAt: timestamp("createdAt").defaultNow().notNull(),
-    updatedAt: timestamp("updatedAt").onUpdateNow().notNull(),
+    updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
   },
   table => [
     uniqueIndex("waiting_list_course_phone").on(table.course, table.phone),
@@ -305,7 +305,7 @@ export const registrationRequests = mysqlTable(
     reviewedBy: int("reviewedBy"),
     reviewedAt: timestamp("reviewedAt"),
     createdAt: timestamp("createdAt").defaultNow().notNull(),
-    updatedAt: timestamp("updatedAt").onUpdateNow().notNull(),
+    updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
   },
   table => [index("registration_status").on(table.status)],
 );
@@ -354,7 +354,7 @@ export const assignments = mysqlTable(
     active: boolean("active").default(true).notNull(),
     createdBy: int("createdBy"),
     createdAt: timestamp("createdAt").defaultNow().notNull(),
-    updatedAt: timestamp("updatedAt").onUpdateNow().notNull(),
+    updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
   },
   table => [index("assignment_group_course").on(table.groupId, table.course)],
 );
@@ -376,7 +376,7 @@ export const assignmentSubmissions = mysqlTable(
     gradedBy: int("gradedBy"),
     gradedAt: timestamp("gradedAt"),
     createdAt: timestamp("createdAt").defaultNow().notNull(),
-    updatedAt: timestamp("updatedAt").onUpdateNow().notNull(),
+    updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
   },
   table => [
     uniqueIndex("submission_per_student").on(table.assignmentId, table.studentId),

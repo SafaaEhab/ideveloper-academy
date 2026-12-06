@@ -103,7 +103,7 @@
     },
     {
       "src": "/api/(.*)",
-      "status": 404
+      "dest": "https://ideveloper-academy.runasp.net/api/$1"
     },
     {
       "handle": "filesystem"

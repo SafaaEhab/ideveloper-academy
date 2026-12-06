@@ -1365,7 +1365,7 @@ export const coreLessons: CurriculumLesson[] = [
       ),
       s(
         "2 — Loops in blocks? Repeat some steps",
-        "Use loops to repeat some steps of the program.\n• repeat 5: Jump — repeats Jump 5 times when flag clicked.\n• repeat until touching Rocketship: move 5 steps — keeps moving until the condition is true.\n\n🖼️ [IMAGE PLACEHOLDER: blocks repeat vs Python for, side by side — ارفعي الصورة هنا]",
+        "Use loops to repeat some steps of the program.\n• repeat 5: Jump — repeats Jump 5 times when flag clicked.\n• repeat until touching Rocketship: move 5 steps — keeps moving until the condition is true.\n\n🖼️ [IMAGE PLACEHOLDER: blocks repeat vs Python for, side by side — add your image here]",
         "",
         [
           "https://res.cloudinary.com/alhiemg0/image/upload/f_auto,q_auto/9.1.png",
@@ -1450,7 +1450,7 @@ export const coreLessons: CurriculumLesson[] = [
       ),
       s(
         "7 — More about range(): 3 main forms",
-        "We already used the simple form of range(): just one number inside bracket.\n• range(10) >>>>> one number inside bracket — starts at 0.\n• range(0, 10) >>> two numbers inside bracket — start and stop.\n• range(0, 10, 1) > three numbers inside bracket — start, stop, step.\n\n🖼️ [IMAGE PLACEHOLDER: counter diagram for start, stop, step — ارفعي الصورة هنا]",
+        "We already used the simple form of range(): just one number inside bracket.\n• range(10) >>>>> one number inside bracket — starts at 0.\n• range(0, 10) >>> two numbers inside bracket — start and stop.\n• range(0, 10, 1) > three numbers inside bracket — start, stop, step.\n\n🖼️ [IMAGE PLACEHOLDER: counter diagram for start, stop, step — add your image here]",
         "for num in range(10):\n    print(num)"
       ),
       s(
@@ -1829,7 +1829,7 @@ export const coreLessons: CurriculumLesson[] = [
       ),
       s(
         "3 — While loop: repeat while a condition is true",
-        "Sometimes, we are not interested in how many times we need to repeat.\n• We are only interested in that we should keep repeating while a condition is true.\n• Indentation tells where the while body starts.\n\n🖼️ [IMAGE PLACEHOLDER: fan ON while temperature > 30 illustration — ارفعي الصورة هنا]"
+        "Sometimes, we are not interested in how many times we need to repeat.\n• We are only interested in that we should keep repeating while a condition is true.\n• Indentation tells where the while body starts.\n\n🖼️ [IMAGE PLACEHOLDER: fan ON while temperature > 30 illustration — add your image here]"
       ),
       s(
         "Activity 1: fan app — while or For?",
@@ -1866,7 +1866,7 @@ export const coreLessons: CurriculumLesson[] = [
       ),
       s(
         "6 — Infinite loop",
-        "This is an infinite loop because the condition is always True.\n• while True never becomes False by itself.\n• It needs a changing condition or break, otherwise it keeps running forever.\n\n🖼️ [IMAGE PLACEHOLDER: while-loop flowchart, condition diamond with arrow back — ارفعي الصورة هنا]",
+        "This is an infinite loop because the condition is always True.\n• while True never becomes False by itself.\n• It needs a changing condition or break, otherwise it keeps running forever.\n\n🖼️ [IMAGE PLACEHOLDER: while-loop flowchart, condition diamond with arrow back — add your image here]",
         'while True:\n    print("Welcome")'
       ),
       s(
@@ -2425,7 +2425,7 @@ export const problemSolvingLessons: CurriculumLesson[] = [
       ),
       s(
         "8 — Printing lists",
-        "Print a list using its name inside print(). Output shows all items with brackets.\n\n🖼️ [IMAGE PLACEHOLDER: list as labeled boxes with indexes 0, 1, 2 — ارفعي الصورة هنا]",
+        "Print a list using its name inside print(). Output shows all items with brackets.\n\n🖼️ [IMAGE PLACEHOLDER: list as labeled boxes with indexes 0, 1, 2 — add your image here]",
         "MyScores = [100, 150, 10, 50, 70]\nprint(MyScores)"
       ),
       s(
@@ -2575,7 +2575,7 @@ export const problemSolvingLessons: CurriculumLesson[] = [
       ),
       s(
         "4 — Lists Methods toolkit",
-        "Lists have special tools called methods to add, remove, sort, and search easily.\n• append adds at end, insert adds at position, count counts matches, index finds first position, pop removes by index, remove removes by value, reverse flips order, sort orders alphabetically.\n\n🖼️ [IMAGE PLACEHOLDER: toolbox cards for append, insert, pop, remove — ارفعي الصورة هنا]",
+        "Lists have special tools called methods to add, remove, sort, and search easily.\n• append adds at end, insert adds at position, count counts matches, index finds first position, pop removes by index, remove removes by value, reverse flips order, sort orders alphabetically.\n\n🖼️ [IMAGE PLACEHOLDER: toolbox cards for append, insert, pop, remove — add your image here]",
         'items = ["pen", "book", "pen"]\nitems.append("bag")\nitems.insert(1, "pencil")\nprint(items.count("pen"))\nprint(items.index("book"))\nitems.pop(0)\nitems.remove("pen")\nitems.reverse()\nprint(items)'
       ),
       s(
@@ -2772,7 +2772,7 @@ export const problemSolvingLessons: CurriculumLesson[] = [
       ),
       s(
         "4 — Keep the output clean",
-        "Competitive programming judges compare output exactly. Print only what the problem requests, without extra friendly text.\n\n🖼️ [IMAGE PLACEHOLDER: exact input vs exact output, side by side — ارفعي الصورة هنا]"
+        "Competitive programming judges compare output exactly. Print only what the problem requests, without extra friendly text.\n\n🖼️ [IMAGE PLACEHOLDER: exact input vs exact output, side by side — add your image here]"
       ),
       s(
         "5 — Practice: sum or max?",

@@ -7,10 +7,10 @@ import { trpc, LIVE_REFETCH_INTERVAL } from "@/lib/trpc";
 import type { CourseOfferingStatus } from "@shared/courseAvailability";
 
 const COURSE_LABELS: Record<string, string> = {
-  Scratch: "سكراتش",
-  Robotics: "الروبوتات",
-  Web: "تطوير الويب",
-  Python: "بايثون",
+  Scratch: "Scratch",
+  Robotics: "Robotics",
+  Web: "Web Development",
+  Python: "Python",
 };
 
 const STATUS_LABELS: Record<CourseOfferingStatus, string> = {
@@ -64,7 +64,6 @@ export default function CoursesManager() {
                 <div className="admin-catalog-name">
                   {COURSE_LABELS[offering.course] ?? offering.course}
                 </div>
-                <div className="admin-catalog-en">{offering.course}</div>
               </div>
               <Badge
                 variant={offering.status === "live" ? "default" : "secondary"}

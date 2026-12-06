@@ -6,8 +6,7 @@ import {
   CheckCircle2,
   ClipboardList,
   Copy,
-  DatabaseBackup,
-  GraduationCap,
+  FileSpreadsheet,
   LayoutDashboard,
   Megaphone,
   MessageSquare,
@@ -19,7 +18,6 @@ import {
   Trophy,
   UserPlus,
   Users,
-  Wallet,
 } from "lucide-react";
 import AchievementsManager from "@/components/AchievementsManager";
 import AdminGate from "@/components/AdminGate";
@@ -31,6 +29,7 @@ import CoursesManager from "@/components/CoursesManager";
 import DashboardLayout from "@/components/DashboardLayout";
 import InstructorsManager from "@/components/InstructorsManager";
 import LeadsManager from "@/components/leads/LeadsManager";
+import WaitingListManager from "@/components/WaitingListManager";
 import MessagingManager from "@/components/messaging/MessagingManager";
 import ScheduleCalendar from "@/components/ScheduleCalendar";
 import { Badge } from "@/components/ui/badge";
@@ -76,6 +75,7 @@ type AdminTab =
   | "analytics"
   | "students"
   | "instructors"
+  | "waitlist"
   | "schedule"
   | "courses"
   | "leads"
@@ -92,6 +92,7 @@ const ADMIN_TABS: AdminTab[] = [
   "analytics",
   "students",
   "instructors",
+  "waitlist",
   "schedule",
   "courses",
   "leads",
@@ -104,16 +105,18 @@ const ADMIN_TABS: AdminTab[] = [
 ];
 
 const COURSE_LABELS: Record<Course, string> = {
-  Scratch: "سكراتش",
-  Robotics: "الروبوتات",
-  Web: "تطوير الويب",
-  Python: "بايثون",
+  Scratch: "Scratch",
+  Robotics: "Robotics",
+  Web: "Web Development",
+  Python: "Python",
 };
 
-const COURSE_STATUS_LABELS: Record<string, string> = {
-  live: "متاح",
-  coming_soon: "قريباً",
-  waiting_list: "قائمة انتظار",
+/** A small colour cue per course, used by the student table chips. */
+const COURSE_DOT_TONES: Record<Course, string> = {
+  Scratch: "bg-amber-500",
+  Robotics: "bg-sky-500",
+  Web: "bg-violet-500",
+  Python: "bg-emerald-500",
 };
 
 const STUDENT_STATUS_LABELS: Record<StudentStatus, string> = {
@@ -220,11 +223,6 @@ export default function Admin() {
   const [selectingStudents, setSelectingStudents] = useState(false);
 
   const stats = trpc.admin.stats.useQuery(undefined, {
-    retry: false,
-    enabled: isAdmin,
-    refetchInterval: LIVE_REFETCH_INTERVAL,
-  });
-  const courseOfferings = trpc.admin.courseOfferings.useQuery(undefined, {
     retry: false,
     enabled: isAdmin,
     refetchInterval: LIVE_REFETCH_INTERVAL,
@@ -361,17 +359,6 @@ export default function Admin() {
       setSelectingStudents(false);
     }
   };
-  const startStudentCampaign = () => {
-    if (!selectedStudentIds.size) return;
-    setLocation(
-      `/messaging?source=students&ids=${Array.from(selectedStudentIds).join(",")}`,
-    );
-  };
-
-  const offeringByCourse = new Map(
-    (courseOfferings.data ?? []).map(item => [item.course, item.status]),
-  );
-
   const filteredStudents = useMemo(() => {
     const term = studentSearch.trim().toLowerCase();
     const rows = students.data ?? [];
@@ -486,49 +473,7 @@ export default function Admin() {
             />
           </div>
 
-          <div className="grid gap-5 xl:grid-cols-[1.15fr_.85fr]">
-            <Card className="admin-panel">
-              <CardHeader className="admin-panel-head">
-                <div>
-                  <span className="admin-kicker">Live status</span>
-                  <CardTitle className="flex items-center gap-2 text-base">
-                    <GraduationCap className="h-5 w-5 text-primary" />
-                    حالة الكورسات
-                  </CardTitle>
-                </div>
-                <Badge variant="outline">٤ كورسات</Badge>
-              </CardHeader>
-              <CardContent className="admin-course-list">
-                {COURSES.map(course => {
-                  const status = offeringByCourse.get(course) ?? "coming_soon";
-                  return (
-                    <div key={course} className="admin-course-row">
-                      <span className="admin-course-dot" data-status={status} />
-                      <div className="min-w-0">
-                        <div className="admin-course-name">{COURSE_LABELS[course]}</div>
-                        <div className="admin-course-meta">
-                          {status === "live"
-                            ? "متاح للحجز على الموقع"
-                            : status === "waiting_list"
-                              ? "قائمة انتظار مفعّلة"
-                              : "يظهر للزوار كقريباً"}
-                        </div>
-                      </div>
-                      <span className="admin-course-track">
-                        <i data-status={status} />
-                      </span>
-                      <Badge
-                        variant={status === "live" ? "default" : "secondary"}
-                        className="rounded-full"
-                      >
-                        {COURSE_STATUS_LABELS[status] ?? "غير محدد"}
-                      </Badge>
-                    </div>
-                  );
-                })}
-              </CardContent>
-            </Card>
-
+          <div className="grid gap-5">
             <Card className="admin-panel">
               <CardHeader className="admin-panel-head">
                 <div>
@@ -545,8 +490,7 @@ export default function Admin() {
                   { label: "فتح جدول الحصص", tab: "schedule" as const, icon: CalendarClock },
                   { label: "نشر إنجاز", tab: "achievements" as const, icon: Trophy },
                   { label: "إعلان للموقع", tab: "announcements" as const, icon: Megaphone },
-                  { label: "نسخة Excel احتياطية", tab: "backup" as const, icon: DatabaseBackup },
-                  { label: "الحسابات والمدفوعات", tab: "accounts" as const, icon: Wallet },
+                  { label: "نسخة Google Sheet", tab: "backup" as const, icon: FileSpreadsheet },
                   { label: "المراسلة الجماعية", tab: "messaging" as const, icon: MessageSquare },
                 ].map(action => (
                   <button
@@ -690,7 +634,7 @@ export default function Admin() {
                 <Button
                   className="h-11 w-full rounded-xl"
                   disabled={
-                    !studentForm.name ||
+                    studentForm.name.trim().length < 2 ||
                     !validatePhone(studentForm.phone).ok ||
                     !studentForm.courses.length ||
                     createStudent.isPending ||
@@ -761,15 +705,6 @@ export default function Admin() {
                 </Button>
                 <Button
                   size="sm"
-                  className="gap-1"
-                  disabled={!selectedStudentIds.size}
-                  onClick={startStudentCampaign}
-                >
-                  <MessageSquare className="h-3.5 w-3.5" />
-                  رسالة جماعية
-                </Button>
-                <Button
-                  size="sm"
                   variant="ghost"
                   disabled={!selectedStudentIds.size}
                   onClick={() => setSelectedStudentIds(new Set())}
@@ -779,7 +714,19 @@ export default function Admin() {
               </div>
             </CardHeader>
             <CardContent>
-              {students.isLoading ? (
+              {students.isError ? (
+                <div className="rounded-2xl border border-destructive/30 bg-destructive/5 p-5 text-sm text-destructive">
+                  تعذر تحميل الطلاب. تحقق من الاتصال ثم أعد المحاولة.
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="ms-3 rounded-lg"
+                    onClick={() => students.refetch()}
+                  >
+                    إعادة المحاولة
+                  </Button>
+                </div>
+              ) : students.isLoading ? (
                 <div className="space-y-2">
                   {Array.from({ length: 5 }).map((_, index) => (
                     <div key={index} className="h-14 animate-pulse rounded-xl bg-muted/50" />
@@ -817,8 +764,6 @@ export default function Admin() {
                         <TableHead>المجموعة</TableHead>
                         <TableHead>الكورسات</TableHead>
                         <TableHead>الحالة</TableHead>
-                        <TableHead>كود الدخول</TableHead>
-                        <TableHead>إجراءات</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -841,17 +786,70 @@ export default function Admin() {
                                 <div className="mt-0.5 text-[11px] text-muted-foreground" dir="ltr">
                                   {student.phone || "—"}
                                 </div>
+                                <div className="mt-2 flex items-center gap-1.5">
+                                  <code
+                                    className="select-all rounded-lg border border-primary/25 bg-primary/10 px-2 py-1 text-xs font-bold tracking-wider text-primary"
+                                    dir="ltr"
+                                  >
+                                    {student.accessCode}
+                                  </code>
+                                  <button
+                                    type="button"
+                                    className="rounded-md p-1 text-muted-foreground transition hover:bg-muted hover:text-foreground"
+                                    aria-label="نسخ كود الدخول"
+                                    onClick={() => {
+                                      navigator.clipboard.writeText(student.accessCode);
+                                      toast.success("تم نسخ كود الدخول");
+                                    }}
+                                  >
+                                    <Copy className="h-3.5 w-3.5" />
+                                  </button>
+                                </div>
+                                <div className="mt-1.5 flex items-center gap-1">
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    className="h-7 rounded-lg px-2.5 text-xs"
+                                    onClick={() => startStudentEdit(student)}
+                                  >
+                                    تعديل
+                                  </Button>
+                                  <Button
+                                    size="icon"
+                                    variant="ghost"
+                                    className="h-7 w-7 text-destructive"
+                                    aria-label={`حذف ${student.name}`}
+                                    onClick={() => {
+                                      if (window.confirm(`هل تريد حذف ${student.name}؟`)) {
+                                        deleteStudent.mutate({ id: student.id });
+                                      }
+                                    }}
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </Button>
+                                </div>
                               </div>
                             </div>
                           </TableCell>
                           <TableCell className="text-sm">{student.group?.name || "بدون مجموعة"}</TableCell>
-                          <TableCell>
-                            <div className="flex flex-wrap gap-1">
-                              {student.courses?.map((course: Course) => (
-                                <Badge key={course} variant="secondary" className="rounded-full text-[10px]">
-                                  {COURSE_LABELS[course] ?? course}
-                                </Badge>
-                              ))}
+                          <TableCell className="whitespace-normal">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {student.courses?.length ? (
+                                student.courses.map((course: Course) => (
+                                  <span
+                                    key={course}
+                                    className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-border/70 bg-muted/50 px-2 py-0.5 text-[10px] font-medium leading-5 text-foreground sm:px-2.5 sm:text-[11px]"
+                                  >
+                                    <span
+                                      aria-hidden="true"
+                                      className={`h-1.5 w-1.5 shrink-0 rounded-full ${COURSE_DOT_TONES[course] ?? "bg-muted-foreground"}`}
+                                    />
+                                    <span dir="ltr">{COURSE_LABELS[course] ?? course}</span>
+                                  </span>
+                                ))
+                              ) : (
+                                <span className="text-xs text-muted-foreground">—</span>
+                              )}
                             </div>
                           </TableCell>
                           <TableCell>
@@ -865,44 +863,6 @@ export default function Admin() {
                               {STUDENT_STATUS_LABELS[student.status as StudentStatus] ?? student.status}
                             </Badge>
                           </TableCell>
-                          <TableCell>
-                            <div className="flex items-center gap-1.5">
-                              <code className="rounded-lg bg-primary/8 px-2 py-1 text-[11px] font-bold text-primary" dir="ltr">
-                                {student.accessCode}
-                              </code>
-                              <button
-                                type="button"
-                                className="rounded-md p-1 text-muted-foreground transition hover:bg-muted hover:text-foreground"
-                                aria-label="نسخ كود الدخول"
-                                onClick={() => {
-                                  navigator.clipboard.writeText(student.accessCode);
-                                  toast.success("تم نسخ كود الدخول");
-                                }}
-                              >
-                                <Copy className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
-                          </TableCell>
-                          <TableCell>
-                            <div className="flex items-center gap-1">
-                              <Button size="sm" variant="outline" onClick={() => startStudentEdit(student)}>
-                                تعديل
-                              </Button>
-                              <Button
-                                size="icon"
-                                variant="ghost"
-                                className="text-destructive"
-                                aria-label={`حذف ${student.name}`}
-                                onClick={() => {
-                                  if (window.confirm(`هل تريد حذف ${student.name}؟`)) {
-                                    deleteStudent.mutate({ id: student.id });
-                                  }
-                                }}
-                              >
-                                <Trash2 className="h-4 w-4" />
-                              </Button>
-                            </div>
-                          </TableCell>
                         </TableRow>
                       ))}
                     </TableBody>
@@ -915,6 +875,7 @@ export default function Admin() {
       )}
 
       {tab === "instructors" && <InstructorsManager />}
+      {tab === "waitlist" && <WaitingListManager />}
       {tab === "schedule" && <ScheduleCalendar />}
       {tab === "courses" && <CoursesManager />}
       {tab === "leads" && <LeadsManager />}

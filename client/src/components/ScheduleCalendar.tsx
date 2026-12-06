@@ -25,7 +25,6 @@ import {
   Trash2,
   TriangleAlert,
   Wand2,
-  X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
@@ -447,6 +446,9 @@ export default function ScheduleCalendar() {
         updateGroup.mutate({
           id: group.id,
           name: groupName,
+          // `level` is not part of this form, so carry the stored value
+          // instead of letting the server default it back to null.
+          level: matched?.level ?? "",
           scheduleDays: matched?.scheduleDays ?? "",
           scheduleTime: matched?.scheduleTime ?? "",
           whatsappUrl: linkResult.url ?? "",
@@ -627,10 +629,16 @@ export default function ScheduleCalendar() {
       if (skipped.length > 0) {
         toast.warning(`تم تخطي ${skipped.join("، ")} — تعذر قراءة الجدول`);
       }
-      refresh();
-    } catch {
-      // The mutation already surfaced the message.
+    } catch (error) {
+      // `mutateAsync` throws instead of toasting — surface the reason here.
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "تعذر استيراد الجدول القديم. حاول مرة أخرى.",
+      );
     } finally {
+      // Always refresh so partially imported sessions are visible.
+      refresh();
       setImporting(false);
     }
   }
@@ -739,11 +747,11 @@ export default function ScheduleCalendar() {
                 <button
                   type="button"
                   onClick={() => setGroupToDelete({ id: group.id, name: group.name })}
-                  className="rounded-full p-1 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
+                  className="ms-1 flex h-6 w-6 items-center justify-center rounded-full border border-border text-muted-foreground transition-colors hover:border-destructive/40 hover:bg-destructive/10 hover:text-destructive"
                   aria-label={`حذف ${group.name}`}
                   title={`حذف ${group.name}`}
                 >
-                  <X className="h-3.5 w-3.5" />
+                  <Trash2 className="h-3 w-3" />
                 </button>
               </span>
             ))}

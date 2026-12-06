@@ -328,7 +328,7 @@ export default function InstructorGroupDetail({
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <Clock className="h-4 w-4" />
-                {occurrences.length} حصة في آخر {LOOKBACK_DAYS + LOOKAHEAD_DAYS} يوم
+                {occurrences.length} موعدًا مجدولًا في نافذة {LOOKBACK_DAYS + LOOKAHEAD_DAYS} يومًا
               </span>
             </div>
             {detail.group.notes ? (

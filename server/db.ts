@@ -327,6 +327,10 @@ export async function updateInstructorById(
     if (await getCredentialByEmail(nextEmail)) {
       throw new Error("That email already has an account. Choose a different email.");
     }
+    const linked = await getUserByOpenId(openIdForEmail(nextEmail));
+    if (linked && linked.id !== instructor.userId) {
+      throw new Error("That email is already linked to another account. Choose a different email.");
+    }
   }
 
   const profile: Partial<typeof instructors.$inferInsert> = {};
@@ -357,9 +361,17 @@ export async function updateInstructorById(
 }
 
 /**
- * Removes the instructor. Their timetable slots survive, unassigned, and the
- * evaluations they recorded keep their provenance; the account itself drops
- * back to a plain user so it opens no dashboard afterwards.
+ * Removes the instructor and closes the login that pointed at them.
+ *
+ * The profile row is deleted, but the `users` row is kept for audit/history.
+ * Its openId is rotated to a tombstone so every already-issued JWT (which stores
+ * the old openId) stops resolving immediately. The credential row is deleted
+ * too, so the old password cannot mint a new session and the address can be
+ * reused for a future instructor without a duplicate-account dead end.
+ *
+ * The timetable slots survive, unassigned, and recorded evaluations keep their
+ * provenance. Everything runs in one transaction: a partially revoked account
+ * must never be left behind.
  */
 export async function deleteInstructorById(id: number) {
   const db = await getDb();
@@ -367,9 +379,15 @@ export async function deleteInstructorById(id: number) {
   const rows = await db.select().from(instructors).where(eq(instructors.id, id)).limit(1);
   const instructor = rows[0];
   if (!instructor) return { success: true };
-  await db.update(groupSessions).set({ instructorId: null }).where(eq(groupSessions.instructorId, id));
-  await db.delete(instructors).where(eq(instructors.id, id));
-  await db.update(users).set({ role: "user" }).where(eq(users.id, instructor.userId));
+  await db.transaction(async tx => {
+    await tx.delete(userCredentials).where(eq(userCredentials.email, instructor.email));
+    await tx
+      .update(users)
+      .set({ role: "user", openId: retiredOpenId(instructor.userId) })
+      .where(eq(users.id, instructor.userId));
+    await tx.update(groupSessions).set({ instructorId: null }).where(eq(groupSessions.instructorId, id));
+    await tx.delete(instructors).where(eq(instructors.id, id));
+  });
   return { success: true };
 }
 
@@ -762,12 +780,15 @@ export async function ensureAdminByEmail(email: string, name?: string | null) {
   const existing = await db.select().from(users).where(eq(users.email, email)).limit(1);
   // Also try case-insensitive match
   const found = existing[0] ?? (await db.select().from(users).where(eq(users.email, normalizedEmail)).limit(1))[0];
-  const openId = found?.openId ?? `email:${normalizedEmail}`;
+  // A retired row is an audit tombstone, not a live identity. Never let a dev
+  // auto-login (or a future admin invite) revive it by reusing its openId.
+  const liveFound = found && !found.openId.startsWith("retired:") ? found : undefined;
+  const openId = liveFound?.openId ?? `email:${normalizedEmail}`;
   await upsertUser({
     openId,
     email,
-    name: name ?? found?.name ?? email.split("@")[0] ?? "Admin",
-    loginMethod: found?.loginMethod ?? "email",
+    name: name ?? liveFound?.name ?? email.split("@")[0] ?? "Admin",
+    loginMethod: liveFound?.loginMethod ?? "email",
     role: "admin",
     lastSignedIn: new Date(),
   });
@@ -799,12 +820,31 @@ export function openIdForEmail(email: string): string {
   return `email:${email.trim().toLowerCase()}`.slice(0, 64);
 }
 
+/**
+ * A retired account keeps its `users` row for audit/history, but its openId is
+ * replaced with a value no signed session can carry. This is the stateless-JWT
+ * revocation point: `authenticateRequest` resolves users by openId, so rotating
+ * it invalidates every cookie issued before the deletion in one write.
+ */
+export function retiredOpenId(userId: number): string {
+  return `retired:${userId}:${randomUUID()}`.slice(0, 64);
+}
+
 export async function getCredentialByEmail(email: string) {
   const db = await getDb();
   if (!db) return undefined;
   const normalized = email.trim().toLowerCase();
   const result = await db.select().from(userCredentials).where(eq(userCredentials.email, normalized)).limit(1);
   return result[0];
+}
+
+/**
+ * A one-way fingerprint of the password credential. It is safe to put in a
+ * signed session: the underlying hash/salt stay server-side, and a password
+ * reset or a delete/re-create changes the fingerprint, invalidating old tokens.
+ */
+export function credentialFingerprint(passwordHash: string, salt: string): string {
+  return createHash("sha256").update(`${passwordHash}:${salt}`).digest("hex");
 }
 
 export async function upsertCredential(values: {
@@ -892,8 +932,14 @@ export async function updateGroupSession(
 export async function deleteGroupSession(id: number) {
   const db = await getDb();
   if (!db) throw new Error("Database unavailable");
-  await db.delete(sessionExceptions).where(eq(sessionExceptions.sessionId, id));
-  await db.delete(groupSessions).where(eq(groupSessions.id, id));
+  await db.transaction(async tx => {
+    // Evaluations and assignment links are children of the session; delete or
+    // detach them before the session row disappears.
+    await tx.delete(studentEvaluations).where(eq(studentEvaluations.sessionId, id));
+    await tx.update(assignments).set({ sessionId: null }).where(eq(assignments.sessionId, id));
+    await tx.delete(sessionExceptions).where(eq(sessionExceptions.sessionId, id));
+    await tx.delete(groupSessions).where(eq(groupSessions.id, id));
+  });
 }
 
 /** Every session belonging to a group — used when the group itself goes away. */
@@ -904,12 +950,14 @@ export async function deleteSessionsForGroup(groupId: number) {
     .select({ id: groupSessions.id })
     .from(groupSessions)
     .where(eq(groupSessions.groupId, groupId));
-  for (const row of owned) {
-    await db
-      .delete(sessionExceptions)
-      .where(eq(sessionExceptions.sessionId, row.id));
-  }
-  await db.delete(groupSessions).where(eq(groupSessions.groupId, groupId));
+  await db.transaction(async tx => {
+    for (const row of owned) {
+      await tx.delete(studentEvaluations).where(eq(studentEvaluations.sessionId, row.id));
+      await tx.update(assignments).set({ sessionId: null }).where(eq(assignments.sessionId, row.id));
+      await tx.delete(sessionExceptions).where(eq(sessionExceptions.sessionId, row.id));
+    }
+    await tx.delete(groupSessions).where(eq(groupSessions.groupId, groupId));
+  });
 }
 
 /**
@@ -1493,6 +1541,19 @@ export async function updateWaitingListStatus(
   await db.update(courseWaitingList).set({ status, updatedAt: new Date() }).where(eq(courseWaitingList.id, id));
 }
 
+export async function getWaitingListRequest(id: number) {
+  const db = await getDb();
+  if (!db) return undefined;
+  const rows = await db.select().from(courseWaitingList).where(eq(courseWaitingList.id, id)).limit(1);
+  return rows[0];
+}
+
+export async function deleteWaitingListRequest(id: number): Promise<void> {
+  const db = await getDb();
+  if (!db) throw new Error("Database unavailable");
+  await db.delete(courseWaitingList).where(eq(courseWaitingList.id, id));
+}
+
 // -- Registration requests ---------------------------------------------------
 
 /**
@@ -1927,9 +1988,6 @@ export async function upsertAssignmentSubmission(values: {
     )
     .limit(1);
   const current = existing[0];
-  if (current?.status === "graded") {
-    throw new Error("This submission has already been graded and cannot be replaced");
-  }
 
   const submissionId = await db.transaction(async tx => {
     let id: number;
@@ -1943,6 +2001,11 @@ export async function upsertAssignmentSubmission(values: {
           status: "submitted",
           submittedAt: new Date(),
           updatedAt: new Date(),
+          // A resubmission reopens the work: the old grade no longer applies.
+          grade: null,
+          feedback: null,
+          gradedBy: null,
+          gradedAt: null,
         })
         .where(eq(assignmentSubmissions.id, current.id));
       id = current.id;

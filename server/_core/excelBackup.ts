@@ -23,6 +23,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { ENV } from "./env";
 import { isMailConfigured, notificationRecipients, sendMail } from "./mailer";
+import { queueGoogleBackupSync, type BackupSheetTable } from "./googleBackupSheet";
 
 const EXCEL_CELL_LIMIT = 32_000;
 const LARGE_TEXT_TABLE = "academy_assignment_files";
@@ -158,7 +159,7 @@ async function addTableSheet(
   connection: mysql.Connection,
   table: string,
   usedNames: Set<string>,
-): Promise<{ rows: number }> {
+): Promise<{ rows: number; columns: string[]; values: ExcelJS.CellValue[][] }> {
   const quotedTable = `\`${table.replace(/`/g, "``")}\``;
   const tableColumnNames = await tableColumns(connection, table);
 
@@ -184,7 +185,7 @@ async function addTableSheet(
     rows.length > 0 ? Object.keys(rows[0]) : tableColumnNames;
   if (columns.length === 0) {
     sheet.addRow(["No columns found"]);
-    return { rows: 0 };
+    return { rows: 0, columns: [], values: [] };
   }
 
   const header = sheet.addRow(columns);
@@ -193,9 +194,11 @@ async function addTableSheet(
   const widths = new Map<string, number>();
   for (const column of columns) widths.set(column, column.length + 2);
 
+  const mirrored: ExcelJS.CellValue[][] = [];
   for (const row of rows) {
     const values = columns.map(column => toCellValue(row[column], column));
     sheet.addRow(values);
+    mirrored.push(values);
     columns.forEach((column, index) => {
       const width = estimatedWidth(values[index]);
       if (width > (widths.get(column) ?? 0)) widths.set(column, width);
@@ -209,7 +212,7 @@ async function addTableSheet(
     from: { row: 1, column: 1 },
     to: { row: 1, column: columns.length },
   };
-  return { rows: rows.length };
+  return { rows: rows.length, columns, values: mirrored };
 }
 
 async function tableColumns(connection: mysql.Connection, table: string): Promise<string[]> {
@@ -220,6 +223,11 @@ async function tableColumns(connection: mysql.Connection, table: string): Promis
   );
   return rows.map(row => String(row.name));
 }
+
+// Password hashes never leave MySQL: the snapshot is downloadable by every
+// admin and is emailed daily, so the credentials table is excluded just like
+// it is in the Google Sheet mirror.
+const EXCLUDED_BACKUP_TABLES = new Set(["user_credentials"]);
 
 async function writeSnapshot(reason: string): Promise<BackupResult | null> {
   const databaseUrl = process.env.DATABASE_URL;
@@ -239,7 +247,9 @@ async function writeSnapshot(reason: string): Promise<BackupResult | null> {
         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE = 'BASE TABLE'
         ORDER BY TABLE_NAME`,
     );
-    const tables = tableRows.map(row => String(row.name));
+    const tables = tableRows
+      .map(row => String(row.name))
+      .filter(name => !EXCLUDED_BACKUP_TABLES.has(name));
     if (tables.length === 0) {
       log("No tables found — skipping Excel backup.");
       return null;
@@ -274,10 +284,12 @@ async function writeSnapshot(reason: string): Promise<BackupResult | null> {
     const counts: Array<[string, number]> = [];
 
     const usedNames = new Set<string>(["backup info"]);
+    const sheetTables: BackupSheetTable[] = [];
     for (const table of tables) {
-      const { rows } = await addTableSheet(workbook, connection, table, usedNames);
+      const { rows, columns, values } = await addTableSheet(workbook, connection, table, usedNames);
       totalRows += rows;
       counts.push([table, rows]);
+      sheetTables.push({ name: table, columns, rows: values });
     }
 
     const attachments = await backupAssignmentFiles(connection, dir);
@@ -316,6 +328,7 @@ async function writeSnapshot(reason: string): Promise<BackupResult | null> {
     };
     log(`Saved ${name} (${bytes.length.toLocaleString("en-US")} bytes, ${tables.length} tables, ${totalRows} rows).`);
 
+    queueGoogleBackupSync(sheetTables, reason);
     await pruneOldBackups(dir);
     await maybeEmailDailyBackup(result);
     return result;

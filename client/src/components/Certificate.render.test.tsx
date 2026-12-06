@@ -1,0 +1,85 @@
+// @vitest-environment jsdom
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+(
+  globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
+
+import Certificate from "./Certificate";
+import CertificateClaim from "./CertificateClaim";
+
+describe("Certificate", () => {
+  let host: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+  });
+
+  afterEach(async () => {
+    await act(async () => root.unmount());
+    host.remove();
+  });
+
+  it("renders the student name and course name, including the print copy", async () => {
+    await act(async () => {
+      root.render(
+        <Certificate
+          studentName="Lina Adel Mohamed Abdelrahman"
+          courseName="Python"
+        />
+      );
+    });
+
+    const sheets = document.querySelectorAll(".idev-certificate");
+    expect(sheets).toHaveLength(2);
+    for (const sheet of sheets) {
+      expect(sheet.textContent).toContain("Lina Adel Mohamed Abdelrahman");
+      expect(sheet.textContent).toContain("Python");
+      expect(sheet.textContent).not.toContain("{{STUDENT_NAME}}");
+      expect(sheet.textContent).not.toContain("{{COURSE_NAME}}");
+    }
+  });
+
+  it("uses the Arabic name style for Arabic names", async () => {
+    await act(async () => {
+      root.render(
+        <Certificate
+          studentName="عبد الرحمن محمد عبد العزيز"
+          courseName="Scratch"
+        />
+      );
+    });
+
+    expect(document.querySelectorAll(".idev-certificate--arabic")).toHaveLength(
+      2
+    );
+  });
+
+  it("shows the completion panel only when the course is complete", async () => {
+    await act(async () => {
+      root.render(
+        <CertificateClaim
+          studentName="Lina Adel"
+          courseName="Web"
+          complete={false}
+        />
+      );
+    });
+    expect(document.body.textContent).not.toContain(
+      "Certificate of achievement"
+    );
+
+    await act(async () => {
+      root.render(
+        <CertificateClaim studentName="Lina Adel" courseName="Web" complete />
+      );
+    });
+    expect(document.body.textContent).toContain("Certificate of achievement");
+    expect(document.body.textContent).toContain("Download / Print");
+  });
+});

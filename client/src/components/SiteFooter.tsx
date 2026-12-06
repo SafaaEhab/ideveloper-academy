@@ -16,7 +16,6 @@ const quickLinks = [
   { href: "/courses", label: "الكورسات" },
   { href: "/#projects", label: "مشاريع الطلبة" },
   { href: "/#faq", label: "الأسئلة الشائعة" },
-  { href: "/register", label: "التسجيل" },
 ];
 
 /**

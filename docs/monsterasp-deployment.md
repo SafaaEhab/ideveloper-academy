@@ -107,23 +107,30 @@ connection string (مش الـ public).
 | `GOOGLE_SHEETS_PRIVATE_KEY` | private_key من ملف JSON (سطر واحد) |
 | `GOOGLE_SHEETS_SPREADSHEET_ID` | معرف شيت العملاء |
 | `GOOGLE_SHEETS_SHEET_NAME` | `Leads` (اختياري) |
+| `GOOGLE_SHEETS_BACKUP_SPREADSHEET_ID` | معرف شيت النسخة الاحتياطية الحية (لازم يكون مشارك مع إيميل الـ service account كـ Editor) |
 | `LEAD_OVERDUE_HOURS` | `24` (اختياري) |
 
 ### ربط Vercel بالباك اند
 
-في مشروع Vercel أضف متغير بيئة (Production + Preview):
+`vercel.json` فيه rewrite لكل `/api/*` إلى:
 
 ```text
-VITE_API_URL=https://ideveloper-academy.runasp.net
+https://ideveloper-academy.runasp.net/api/$1
 ```
 
-ثم أعد النشر. أي طلب tRPC أو تسجيل دخول أو تحميل نسخة Excel من الواجهة
-هيروح لـ Monster، والـ cookies بتتبعت cross-site لأن Monster بيصدرها
-`SameSite=None; Secure`.
+الواجهة بتستخدم نفس الأصل (`/api/...`)، فمش محتاجة `VITE_API_URL` خالص.
+**شيل `VITE_API_URL` من Vercel (Production + Preview) وأعد النشر.**
 
-`vercel.json` بيسمح على Vercel بـ `/api/markdown` و`/api/health` فقط، وأي
-`/api/*` تاني بيرجع 404 — عشان مفيش نسختين من الباك اند بيعدلوا داتابيزين
-مختلفين.
+الترتيب ده مقصود: متصفح الزائر بيكلم Vercel بس، وVercel (سيرفر Vercel)
+هو اللي بيكلم Monster. يعني الزائر مش لازم يكون قادر يوصل لـ `runasp.net`
+مباشرة، ومفيش CORS ولا third-party cookies.
+
+> متضيفش `VITE_API_URL` تاني؛ وجودها بيرجّع الواجهة تكلم Monster مباشرة
+> وتظهر المشكلة القديمة (الصفحة تعلق على "جارٍ تحميل مساحة العمل…" لو
+> الشبكة مش قادرة توصل لـ `runasp.net`).
+
+الاستثناءات الوحيدة اللي Vercel بيخدمها بنفسه هي `/api/health` و`/api/markdown`
+(عشان فحص الصحة وملفات Markdown العامة)، وأي `/api/*` تاني بيتبعت لـ Monster.
 
 > لو ظهر خطأ CORS، اتأكد إن `WEB_ORIGIN` على Monster فيه نفس أصل الواجهة
 > بالظبط، من غير `/` في الآخر. لو بتختبر Preview deployment، ضيف الـ preview
@@ -205,9 +212,9 @@ dist/public/...
   `WEB_ORIGIN`/`SITE_URL` حسب الحاجة.
 - HTTPS شغال على الاتنين: Vercel بشهادته، وMonster بشهادة Let's Encrypt
   مجانية مع تحويل إجباري من `http` لـ `https`.
-- **متقفلش مشروع Vercel** لأنه دلوقتي الواجهة نفسها. لو حبيت ترجع كل حاجة
-  على Monster، غيّر `VITE_API_URL` لـ `""` وانشر الواجهة من Monster، بس
-  ساعتها الدومين المخصص هيتنقل من Vercel لـ Monster.
+- **متقفلش مشروع Vercel** لأنه دلوقتي الواجهة نفسها + بروكسي الـ API. لو حبيت
+  ترجع كل حاجة على Monster، انشر الواجهة من Monster، بس ساعتها الدومين
+  المخصص هيتنقل من Vercel لـ Monster.
 
 ## 7. النسخة الاحتياطية والاسترجاع
 

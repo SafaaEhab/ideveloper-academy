@@ -53,9 +53,11 @@ Everything under the motion block is switched off by `prefers-reduced-motion: re
 > **Current architecture (Nov 2026):** the frontend stays on Vercel at
 > `https://ideveloper-academy.vercel.app`, while the API + MySQL database +
 > Excel backups run on MonsterASP at
-> `https://ideveloper-academy.runasp.net`. Vercel builds with
-> `VITE_API_URL=https://ideveloper-academy.runasp.net`; Monster allows that
-> origin through `WEB_ORIGIN`. See `docs/monsterasp-deployment.md`.
+> `https://ideveloper-academy.runasp.net`. Vercel proxies every `/api/*`
+> request to MonsterASP through `vercel.json`, so the browser only talks to
+> the Vercel origin and `VITE_API_URL` is deliberately **not** set. Monster
+> still allows the Vercel origin through `WEB_ORIGIN`. See
+> `docs/monsterasp-deployment.md`.
 
 Production is **https://ideveloper-academy.vercel.app**, the Vercel project `ideveloper-academy` under the team `safaas-projects-216f1299` (project id `prj_YxeeUhVkyYKFIAENGemQtHVYTVv3`).
 

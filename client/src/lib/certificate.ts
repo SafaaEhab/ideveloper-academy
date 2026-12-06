@@ -1,13 +1,16 @@
 /**
- * Digital certificate engine.
+ * Digital certificate engine — iDeveloper Academy official design.
  *
- * Draws the certificate directly on a <canvas> (2D context) and wraps the
- * result into a landscape A4 PDF via jsPDF. Canvas is used on purpose: it lets
- * the browser do the text shaping (so Arabic student names render correctly)
- * and avoids depending on a CSS-to-canvas renderer that cannot parse the
- * `oklch()` colors emitted by Tailwind v4.
+ * Portrait A4, faithful reconstruction of the academy's printed certificate:
+ * white background, thin rectangular border, curved blue corner graphics,
+ * elegant serif heading, blue letter-spaced sub-heading, script divider,
+ * the dedication paragraph, CTO/CEO signature areas and the circular
+ * iDeveloper seal. Only the student's name is personal data — everything else
+ * is fixed design copy.
  *
- * No data leaves the browser — the PDF is produced and downloaded locally.
+ * The certificate is painted on a <canvas> and wrapped into a portrait A4 PDF
+ * via jsPDF. Canvas is used on purpose: the browser does the text shaping, so
+ * Arabic student names render correctly.
  */
 
 export const ACADEMY_LOGO =
@@ -15,22 +18,33 @@ export const ACADEMY_LOGO =
 
 export const ACADEMY_NAME = "iDeveloper Academy";
 
-/** Landscape A4 at roughly 170 DPI. */
-const W = 2000;
-const H = 1414;
+/** Portrait A4 at roughly 170 DPI. */
+const W = 1414;
+const H = 2000;
 
-const SERIF = 'Georgia, "Times New Roman", "Noto Serif", serif';
+const SERIF = 'Georgia, "Times New Roman", "Playfair Display", serif';
 const SANS = '"Segoe UI", "Noto Sans Arabic", Tahoma, Arial, sans-serif';
-const MONO = '"Cascadia Mono", Consolas, "Courier New", monospace';
+const ARABIC = '"Cairo", "Noto Sans Arabic", Tahoma, Arial, sans-serif';
+const SCRIPT = '"Segoe Script", "Brush Script MT", "Great Vibes", cursive';
 
-const INK = "#12161F";
-const BODY = "#4A5568";
+/** Brand palette — the blue is taken from the iDeveloper logo (#18489C). */
+const INK = "#10161F";
+const BODY = "#46525F";
 const MUTED = "#6B7688";
-const BLUE = "#1E5CD6";
-const BLUE_SOFT = "#E8EFFD";
-const LINE = "#C8D3E8";
-const GOLD = "#C9A227";
-const CREAM = "#FFFDF8";
+const BLUE = "#18489C";
+const BLUE_DEEP = "#0F2D66";
+const LINE = "#C9CFD9";
+const LINE_SOFT = "#E3E8F0";
+
+/** Fixed design copy (spec: wording is preserved exactly). */
+const HEADING = "CERTIFICATE";
+const SUBHEADING = "OF ACHIEVEMENT";
+const PRESENTED = "THIS CERTIFICATE IS PROUDLY PRESENTED TO";
+const DIVIDER = "Congratulations";
+const LINE_1 = "Your dedication and enthusiasm in exploring";
+const LINE_3 = "Keep up the great work";
+const CEO_NAME = "Ahmed Samir";
+const CTO_NAME = ""; // Keep blank until the academy provides the CTO name.
 
 export type CertificateCourse = {
   /** Short course key as shown in the academy, e.g. "Python". */
@@ -39,6 +53,8 @@ export type CertificateCourse = {
   courseTitle: string;
   /** One-line descriptor under the title. */
   courseSubtitle: string;
+  /** The subject word that fills the dedication paragraph's blank. */
+  subjectWord: string;
   sessionCount: number;
   monthCount: number;
 };
@@ -140,75 +156,6 @@ function fitFont(
   return build(size);
 }
 
-function roundRect(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  r: number
-) {
-  ctx.beginPath();
-  if (typeof ctx.roundRect === "function") {
-    ctx.roundRect(x, y, w, h, r);
-    return;
-  }
-  const radius = Math.min(r, w / 2, h / 2);
-  ctx.moveTo(x + radius, y);
-  ctx.arcTo(x + w, y, x + w, y + h, radius);
-  ctx.arcTo(x + w, y + h, x, y + h, radius);
-  ctx.arcTo(x, y + h, x, y, radius);
-  ctx.arcTo(x, y, x + w, y, radius);
-  ctx.closePath();
-}
-
-function strokeRectFrame(
-  ctx: CanvasRenderingContext2D,
-  inset: number,
-  lineWidth: number,
-  color: string
-) {
-  ctx.save();
-  ctx.strokeStyle = color;
-  ctx.lineWidth = lineWidth;
-  ctx.strokeRect(inset, inset, W - inset * 2, H - inset * 2);
-  ctx.restore();
-}
-
-function drawCornerMarks(ctx: CanvasRenderingContext2D) {
-  const inset = 70;
-  const arm = 54;
-  ctx.save();
-  ctx.strokeStyle = BLUE;
-  ctx.lineWidth = 6;
-  ctx.lineCap = "square";
-  const corners = [
-    [inset, inset, 1, 1],
-    [W - inset, inset, -1, 1],
-    [inset, H - inset, 1, -1],
-    [W - inset, H - inset, -1, -1],
-  ] as const;
-  for (const [x, y, dx, dy] of corners) {
-    ctx.beginPath();
-    ctx.moveTo(x + dx * arm, y);
-    ctx.lineTo(x, y);
-    ctx.lineTo(x, y + dy * arm);
-    ctx.stroke();
-  }
-  ctx.fillStyle = GOLD;
-  for (const [x, y] of [
-    [inset, inset],
-    [W - inset, inset],
-    [inset, H - inset],
-    [W - inset, H - inset],
-  ]) {
-    ctx.beginPath();
-    ctx.arc(x, y, 9, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.restore();
-}
-
 function drawDivider(
   ctx: CanvasRenderingContext2D,
   y: number,
@@ -223,52 +170,6 @@ function drawDivider(
   ctx.moveTo(from, y);
   ctx.lineTo(to, y);
   ctx.stroke();
-  ctx.restore();
-}
-
-function drawDiamond(ctx: CanvasRenderingContext2D, cx: number, cy: number, size: number, color: string) {
-  ctx.save();
-  ctx.fillStyle = color;
-  ctx.beginPath();
-  ctx.moveTo(cx, cy - size);
-  ctx.lineTo(cx + size, cy);
-  ctx.lineTo(cx, cy + size);
-  ctx.lineTo(cx - size, cy);
-  ctx.closePath();
-  ctx.fill();
-  ctx.restore();
-}
-
-function drawArcText(
-  ctx: CanvasRenderingContext2D,
-  text: string,
-  cx: number,
-  cy: number,
-  radius: number,
-  font: string,
-  color: string
-) {
-  setFont(ctx, { font });
-  const chars = Array.from(text);
-  const tracking = 3;
-  const widths = chars.map((char) => ctx.measureText(char).width + tracking);
-  const total = widths.reduce((sum, value) => sum + value, 0);
-  const totalAngle = total / radius;
-  let angle = -Math.PI / 2 - totalAngle / 2;
-  ctx.save();
-  ctx.fillStyle = color;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  for (let i = 0; i < chars.length; i += 1) {
-    const step = widths[i] / radius;
-    angle += step / 2;
-    ctx.save();
-    ctx.translate(cx + Math.cos(angle) * radius, cy + Math.sin(angle) * radius);
-    ctx.rotate(angle + Math.PI / 2);
-    ctx.fillText(chars[i], 0, 0);
-    ctx.restore();
-    angle += step / 2;
-  }
   ctx.restore();
 }
 
@@ -293,253 +194,257 @@ function loadImage(src: string, timeoutMs = 9000): Promise<HTMLImageElement | nu
   });
 }
 
-function drawLogo(
-  ctx: CanvasRenderingContext2D,
-  logo: HTMLImageElement | null,
-  cx: number,
-  cy: number,
-  maxWidth: number,
-  maxHeight: number
-) {
-  ctx.save();
+const hasArabic = (value: string) => /[\u0600-\u06FF]/.test(value);
+
+function drawBackground(ctx: CanvasRenderingContext2D) {
   ctx.fillStyle = "#FFFFFF";
+  ctx.fillRect(0, 0, W, H);
+
+  const glow = ctx.createRadialGradient(W / 2, 300, 0, W / 2, 300, 900);
+  glow.addColorStop(0, "rgba(24, 72, 156, 0.06)");
+  glow.addColorStop(1, "rgba(24, 72, 156, 0)");
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, W, H);
+}
+
+/** Curved blue graphics: small lobes at the top corners and two wide
+ *  swooshes hugging the bottom corners (kept low so the signature row and
+ *  the seal stay on the white background). */
+function drawCornerSwooshes(ctx: CanvasRenderingContext2D) {
+  ctx.save();
+  // Bottom-left swoosh.
+  const left = ctx.createLinearGradient(0, H - 300, 520, H);
+  left.addColorStop(0, BLUE_DEEP);
+  left.addColorStop(1, BLUE);
+  ctx.fillStyle = left;
   ctx.beginPath();
-  ctx.arc(cx, cy, maxHeight * 0.62, 0, Math.PI * 2);
+  ctx.moveTo(0, H);
+  ctx.lineTo(0, H - 190);
+  ctx.quadraticCurveTo(0, H - 320, 210, H - 320);
+  ctx.quadraticCurveTo(520, H - 320, 520, H - 130);
+  ctx.quadraticCurveTo(520, H - 40, 360, H);
+  ctx.closePath();
   ctx.fill();
+
+  // Bottom-right swoosh (mirrored).
+  const right = ctx.createLinearGradient(W, H - 300, W - 520, H);
+  right.addColorStop(0, BLUE_DEEP);
+  right.addColorStop(1, BLUE);
+  ctx.fillStyle = right;
+  ctx.beginPath();
+  ctx.moveTo(W, H);
+  ctx.lineTo(W, H - 190);
+  ctx.quadraticCurveTo(W, H - 320, W - 210, H - 320);
+  ctx.quadraticCurveTo(W - 520, H - 320, W - 520, H - 130);
+  ctx.quadraticCurveTo(W - 520, H - 40, W - 360, H);
+  ctx.closePath();
+  ctx.fill();
+
+  // Small decorative lobes at the top corners.
+  const lobe = ctx.createLinearGradient(0, 0, 220, 220);
+  lobe.addColorStop(0, BLUE);
+  lobe.addColorStop(1, BLUE_DEEP);
+  ctx.fillStyle = lobe;
+  ctx.beginPath();
+  ctx.moveTo(58, 58);
+  ctx.quadraticCurveTo(58, 250, 250, 250);
+  ctx.quadraticCurveTo(58, 250, 58, 58);
+  ctx.closePath();
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(W - 58, 58);
+  ctx.quadraticCurveTo(W - 58, 250, W - 250, 250);
+  ctx.quadraticCurveTo(W - 58, 250, W - 58, 58);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+/** Thin rectangular page border with small blue corner ticks. */
+function drawBorder(ctx: CanvasRenderingContext2D) {
+  const inset = 44;
+  ctx.save();
   ctx.strokeStyle = LINE;
   ctx.lineWidth = 2;
-  ctx.stroke();
+  ctx.strokeRect(inset, inset, W - inset * 2, H - inset * 2);
+  ctx.strokeStyle = LINE_SOFT;
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(inset + 14, inset + 14, W - (inset + 14) * 2, H - (inset + 14) * 2);
 
-  if (logo) {
-    const ratio = Math.min(maxWidth / logo.naturalWidth, maxHeight / logo.naturalHeight);
-    const w = logo.naturalWidth * ratio;
-    const h = logo.naturalHeight * ratio;
-    ctx.drawImage(logo, cx - w / 2, cy - h / 2, w, h);
-  } else {
-    // Monogram fallback so the certificate is never issued without branding.
-    ctx.fillStyle = BLUE;
-    roundRect(ctx, cx - 46, cy - 46, 92, 92, 24);
-    ctx.fill();
-    drawText(ctx, "iD", cx, cy + 18, { font: `700 52px ${SERIF}`, color: "#FFFFFF" });
+  const arm = 46;
+  const tick = 7;
+  ctx.strokeStyle = BLUE;
+  ctx.lineCap = "square";
+  for (const [x, y, dx, dy] of [
+    [inset + 14, inset + 14, 1, 1],
+    [W - inset - 14, inset + 14, -1, 1],
+    [inset + 14, H - inset - 14, 1, -1],
+    [W - inset - 14, H - inset - 14, -1, -1],
+  ] as const) {
+    ctx.beginPath();
+    ctx.moveTo(x + dx * arm, y);
+    ctx.lineTo(x, y);
+    ctx.lineTo(x, y + dy * arm);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(x + dx * (arm + 16), y, tick, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(x, y + dy * (arm + 16), tick, 0, Math.PI * 2);
+    ctx.stroke();
   }
   ctx.restore();
 }
 
-function drawSeal(ctx: CanvasRenderingContext2D, cx: number, cy: number) {
-  const r = 96;
+function drawSignature(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  y: number,
+  name: string,
+  title: string
+) {
+  const lineY = y - 44;
+  drawDivider(ctx, lineY, cx - 220, cx + 220, LINE);
+
+  if (name) {
+    const font = fitFont(ctx, name, 440, (size) => `400 ${size}px ${SCRIPT}`, 56, 30);
+    drawText(ctx, name, cx, y - 6, { font, color: INK, alpha: 0.9 });
+  }
+  drawText(ctx, title, cx, y + 46, {
+    font: `600 24px ${SANS}`,
+    color: MUTED,
+    tracking: 5,
+  });
+}
+
+function drawSeal(ctx: CanvasRenderingContext2D, logo: HTMLImageElement | null) {
+  const cx = W / 2;
+  const cy = 1480;
+  const r = 118;
   ctx.save();
-  ctx.shadowColor = "rgba(18, 22, 31, 0.20)";
-  ctx.shadowBlur = 24;
-  ctx.shadowOffsetY = 7;
   ctx.fillStyle = "#FFFFFF";
   ctx.beginPath();
   ctx.arc(cx, cy, r, 0, Math.PI * 2);
   ctx.fill();
-  ctx.shadowColor = "transparent";
-  ctx.shadowBlur = 0;
-  ctx.shadowOffsetY = 0;
-
-  const ring = ctx.createLinearGradient(cx - r, cy - r, cx + r, cy + r);
-  ring.addColorStop(0, GOLD);
-  ring.addColorStop(1, "#E8C766");
-  ctx.strokeStyle = ring;
-  ctx.lineWidth = 6;
+  ctx.strokeStyle = BLUE;
+  ctx.lineWidth = 5;
   ctx.beginPath();
-  ctx.arc(cx, cy, r - 5, 0, Math.PI * 2);
+  ctx.arc(cx, cy, r - 3, 0, Math.PI * 2);
   ctx.stroke();
-
-  ctx.strokeStyle = "rgba(30, 92, 214, 0.30)";
+  ctx.strokeStyle = "rgba(24, 72, 156, 0.35)";
   ctx.lineWidth = 1.5;
   ctx.beginPath();
-  ctx.arc(cx, cy, r - 22, 0, Math.PI * 2);
+  ctx.arc(cx, cy, r - 16, 0, Math.PI * 2);
   ctx.stroke();
 
-  drawArcText(ctx, "iDEVELOPER", cx, cy, r - 36, `700 19px ${SANS}`, BLUE);
-  drawText(ctx, "\u2605", cx, cy + 12, { font: `400 46px ${SANS}`, color: GOLD });
-  drawText(ctx, "ACADEMY", cx, cy + 48, { font: `700 16px ${SANS}`, color: MUTED, tracking: 4 });
-  drawText(ctx, "VERIFIED", cx, cy + 70, { font: `700 16px ${SANS}`, color: MUTED, tracking: 4 });
+  if (logo) {
+    const maxW = 150;
+    const maxH = 96;
+    const ratio = Math.min(maxW / logo.naturalWidth, maxH / logo.naturalHeight);
+    const w = logo.naturalWidth * ratio;
+    const h = logo.naturalHeight * ratio;
+    ctx.drawImage(logo, cx - w / 2, cy - h / 2, w, h);
+  } else {
+    drawText(ctx, "iD", cx, cy + 22, { font: `700 64px ${SERIF}`, color: BLUE });
+  }
   ctx.restore();
 }
-
-function drawStat(
-  ctx: CanvasRenderingContext2D,
-  cx: number,
-  y: number,
-  value: string,
-  label: string
-) {
-  drawText(ctx, value, cx, y, { font: `700 52px ${SERIF}`, color: BLUE });
-  drawText(ctx, label, cx, y + 34, { font: `600 19px ${SANS}`, color: MUTED, tracking: 3 });
-}
-
-function drawBackground(ctx: CanvasRenderingContext2D) {
-  const base = ctx.createLinearGradient(0, 0, W, H);
-  base.addColorStop(0, CREAM);
-  base.addColorStop(0.55, "#FBFCFF");
-  base.addColorStop(1, "#EEF3FE");
-  ctx.fillStyle = base;
-  ctx.fillRect(0, 0, W, H);
-
-  const glow = ctx.createRadialGradient(W / 2, 240, 0, W / 2, 240, 900);
-  glow.addColorStop(0, "rgba(30, 92, 214, 0.10)");
-  glow.addColorStop(1, "rgba(30, 92, 214, 0)");
-  ctx.fillStyle = glow;
-  ctx.fillRect(0, 0, W, H);
-
-  // Oversized monogram watermark.
-  drawText(ctx, "iD", W / 2, 780, { font: `700 460px ${SERIF}`, color: BLUE, alpha: 0.05 });
-}
-
-function hash(input: string) {
-  let value = 2166136261;
-  for (let i = 0; i < input.length; i += 1) {
-    value = Math.imul(value ^ input.charCodeAt(i), 16777619);
-  }
-  return value >>> 0;
-}
-
-const COURSE_PREFIX: Record<string, string> = {
-  Python: "PY",
-  Scratch: "SC",
-  Web: "WB",
-  Robotics: "RB",
-};
-
-export function certificateSerial(input: Pick<CertificateInput, "accessCode" | "courseName">, issuedOn: Date) {
-  const prefix = COURSE_PREFIX[input.courseName] ?? input.courseName.slice(0, 2).toUpperCase();
-  const digest = hash(`${input.accessCode}:${input.courseName}`).toString(36).toUpperCase();
-  return `IDV-${issuedOn.getFullYear()}-${prefix}-${digest.slice(0, 6).padStart(6, "0")}`;
-}
-
-const longDate = (date: Date) =>
-  new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric" }).format(date);
 
 function drawCertificate(
   ctx: CanvasRenderingContext2D,
   input: CertificateInput,
-  logo: HTMLImageElement | null,
-  serial: string,
-  issuedOn: Date
+  logo: HTMLImageElement | null
 ) {
   drawBackground(ctx);
+  drawBorder(ctx);
+  drawCornerSwooshes(ctx);
 
-  strokeRectFrame(ctx, 46, 2, "#B9C6DE");
-  strokeRectFrame(ctx, 70, 6, BLUE);
-  strokeRectFrame(ctx, 88, 1.5, LINE);
-  drawCornerMarks(ctx);
+  // Upper-right organizational logo.
+  if (logo) {
+    const ratio = Math.min(190 / logo.naturalWidth, 110 / logo.naturalHeight);
+    const w = logo.naturalWidth * ratio;
+    const h = logo.naturalHeight * ratio;
+    ctx.save();
+    ctx.drawImage(logo, W - 150 - w, 150, w, h);
+    ctx.restore();
+  }
 
-  // ── Header ───────────────────────────────────────────────────────────────
-  drawLogo(ctx, logo, W / 2, 176, 250, 112);
-  drawText(ctx, ACADEMY_NAME.toUpperCase(), W / 2, 288, {
-    font: `700 34px ${SANS}`,
-    color: BLUE,
-    tracking: 9,
-  });
-  drawDivider(ctx, 320, W / 2 - 190, W / 2 + 190);
-  drawDiamond(ctx, W / 2, 320, 9, GOLD);
-
-  // ── Titles ───────────────────────────────────────────────────────────────
-  drawText(ctx, "CERTIFICATE", W / 2, 424, {
-    font: `700 92px ${SERIF}`,
+  // ── Headings ─────────────────────────────────────────────────────────────
+  drawText(ctx, HEADING, W / 2, 330, {
+    font: `900 148px ${SERIF}`,
     color: INK,
-    tracking: 8,
+    tracking: 6,
   });
-  drawText(ctx, "OF COMPLETION", W / 2, 492, {
-    font: `400 52px ${SERIF}`,
+  drawText(ctx, SUBHEADING, W / 2, 452, {
+    font: `700 62px ${SERIF}`,
     color: BLUE,
-    tracking: 12,
+    tracking: 20,
   });
-  drawText(ctx, "\u0634\u0647\u0627\u062f\u0629 \u0625\u062a\u0645\u0627\u0645", W / 2, 556, {
-    font: `700 44px ${SANS}`,
-    color: BLUE,
+  drawDivider(ctx, 486, W / 2 - 260, W / 2 + 260, BLUE);
+
+  drawText(ctx, PRESENTED, W / 2, 586, {
+    font: `600 27px ${SANS}`,
+    color: MUTED,
+    tracking: 5,
   });
 
-  // ── Student ──────────────────────────────────────────────────────────────
-  drawText(ctx, "This is to certify that", W / 2, 632, {
-    font: `400 30px ${SERIF}`,
-    color: BODY,
-    tracking: 1,
-  });
-
+  // ── Recipient name ───────────────────────────────────────────────────────
   const name = input.studentName.trim() || "Student";
-  const nameWidth = 1180;
-  const nameFont = fitFont(ctx, name, nameWidth, (size) => `700 ${size}px ${SERIF}`, 100, 44);
-  drawText(ctx, name, W / 2, 736, { font: nameFont, color: INK });
+  const nameFont = fitFont(
+    ctx,
+    name,
+    1080,
+    (size) => `700 ${size}px ${hasArabic(name) ? ARABIC : SERIF}`,
+    104,
+    40
+  );
+  drawText(ctx, name, W / 2, 716, { font: nameFont, color: INK });
 
-  const rule = Math.min(1300, Math.max(420, measure(ctx, name, { font: nameFont }) + 120));
-  drawDivider(ctx, 774, W / 2 - rule / 2, W / 2 + rule / 2, GOLD);
-  drawDiamond(ctx, W / 2, 774, 8, GOLD);
+  const rule = Math.min(1160, Math.max(460, measure(ctx, name, { font: nameFont }) + 140));
+  drawDivider(ctx, 758, W / 2 - rule / 2, W / 2 + rule / 2, BLUE);
+  ctx.save();
+  ctx.fillStyle = BLUE;
+  ctx.beginPath();
+  ctx.moveTo(W / 2, 752);
+  ctx.lineTo(W / 2 + 9, 758);
+  ctx.lineTo(W / 2, 764);
+  ctx.lineTo(W / 2 - 9, 758);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
 
-  drawText(ctx, "has successfully completed every session of the", W / 2, 834, {
-    font: `400 28px ${SERIF}`,
+  // ── Script divider ───────────────────────────────────────────────────────
+  drawText(ctx, DIVIDER, W / 2, 852, {
+    font: `400 74px ${SCRIPT}`,
+    color: BLUE,
+    alpha: 0.88,
+  });
+
+  // ── Dedication paragraph ─────────────────────────────────────────────────
+  const subject = input.subjectWord || "Programming";
+  drawText(ctx, LINE_1, W / 2, 958, {
+    font: `400 33px ${SERIF}`,
+    color: BODY,
+  });
+  const line2 = `the world of ${subject} are commendable.`;
+  drawText(
+    ctx,
+    line2,
+    W / 2,
+    1010,
+    { font: fitFont(ctx, line2, 1150, (size) => `700 ${size}px ${SERIF}`, 36, 24), color: INK }
+  );
+  drawText(ctx, LINE_3, W / 2, 1068, {
+    font: `400 33px ${SERIF}`,
     color: BODY,
   });
 
-  const title = input.courseTitle;
-  drawText(ctx, title, W / 2, 906, {
-    font: fitFont(ctx, title, 1440, (size) => `700 ${size}px ${SERIF}`, 68, 38),
-    color: BLUE,
-  });
-  drawText(ctx, input.courseSubtitle, W / 2, 950, {
-    font: `400 26px ${SERIF}`,
-    color: MUTED,
-  });
+  drawDivider(ctx, 1130, W / 2 - 300, W / 2 + 300, LINE);
 
-  // ── Stats ────────────────────────────────────────────────────────────────
-  const statsY = 1058;
-  const columns = [
-    { value: String(input.sessionCount), label: "SESSIONS" },
-    { value: String(input.monthCount), label: "MONTHS" },
-    { value: "100%", label: "COMPLETED" },
-  ];
-  columns.forEach((column, index) => {
-    const cx = W / 2 + (index - 1) * 340;
-    drawStat(ctx, cx, statsY, column.value, column.label);
-    if (index < columns.length - 1) {
-      ctx.save();
-      ctx.strokeStyle = LINE;
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(cx + 170, statsY - 48);
-      ctx.lineTo(cx + 170, statsY + 36);
-      ctx.stroke();
-      ctx.restore();
-    }
-  });
-
-  // ── Footer ───────────────────────────────────────────────────────────────
-  drawDivider(ctx, 1140, 150, W - 150);
-
-  drawText(ctx, ACADEMY_NAME, 380, 1230, {
-    font: `italic 400 34px ${SERIF}`,
-    color: INK,
-  });
-  drawText(ctx, "PROGRAM DIRECTOR", 380, 1264, {
-    font: `600 18px ${SANS}`,
-    color: MUTED,
-    tracking: 3,
-  });
-  drawText(ctx, "\u0625\u062f\u0627\u0631\u0629 \u0627\u0644\u0628\u0631\u0646\u0627\u0645\u062c", 380, 1298, {
-    font: `600 20px ${SANS}`,
-    color: MUTED,
-  });
-
-  drawSeal(ctx, W / 2, 1240);
-
-  const rightX = 1700;
-  drawText(ctx, "CERTIFICATE NO.", rightX, 1196, {
-    font: `600 18px ${SANS}`,
-    color: MUTED,
-    tracking: 3,
-  });
-  drawText(ctx, serial, rightX, 1236, {
-    font: `700 30px ${MONO}`,
-    color: INK,
-  });
-  drawText(ctx, `ISSUED ON \u00b7 ${longDate(issuedOn)}`, rightX, 1282, {
-    font: `500 21px ${SANS}`,
-    color: INK,
-  });
+  // ── Signatures and seal ──────────────────────────────────────────────────
+  drawSeal(ctx, logo);
+  drawSignature(ctx, 330, 1590, CTO_NAME, "CTO");
+  drawSignature(ctx, W - 330, 1590, CEO_NAME, "CEO");
 }
 
 function slugify(value: string) {
@@ -552,6 +457,27 @@ function slugify(value: string) {
   return cleaned.slice(0, 48) || "student";
 }
 
+const COURSE_PREFIX: Record<string, string> = {
+  Python: "PY",
+  Scratch: "SC",
+  Web: "WB",
+  Robotics: "RB",
+};
+
+function hash(input: string) {
+  let value = 2166136261;
+  for (let i = 0; i < input.length; i += 1) {
+    value = Math.imul(value ^ input.charCodeAt(i), 16777619);
+  }
+  return value >>> 0;
+}
+
+export function certificateSerial(input: Pick<CertificateInput, "accessCode" | "courseName">, issuedOn: Date) {
+  const prefix = COURSE_PREFIX[input.courseName] ?? input.courseName.slice(0, 2).toUpperCase();
+  const digest = hash(`${input.accessCode}:${input.courseName}`).toString(36).toUpperCase();
+  return `IDV-${issuedOn.getFullYear()}-${prefix}-${digest.slice(0, 6).padStart(6, "0")}`;
+}
+
 /**
  * Paints the certificate onto a fresh canvas.
  * Exported so it can be reused for an on-screen preview.
@@ -562,9 +488,6 @@ export async function renderCertificateCanvas(
 ): Promise<HTMLCanvasElement | null> {
   if (typeof document === "undefined") return null;
 
-  const issuedOn = options.issuedOn ?? new Date();
-  const serial = certificateSerial(input, issuedOn);
-
   const canvas = document.createElement("canvas");
   canvas.width = W;
   canvas.height = H;
@@ -574,14 +497,14 @@ export async function renderCertificateCanvas(
   const logo = await loadImage(options.logoUrl ?? ACADEMY_LOGO);
 
   try {
-    drawCertificate(ctx, input, logo, serial, issuedOn);
+    drawCertificate(ctx, input, logo);
   } catch (error) {
     // A tainted canvas (logo served without CORS headers) breaks drawing —
     // fall back to the monogram so the student still gets a certificate.
     console.warn("[certificate] styled render failed, retrying without logo", error);
     try {
       ctx.clearRect(0, 0, W, H);
-      drawCertificate(ctx, input, null, serial, issuedOn);
+      drawCertificate(ctx, input, null);
     } catch (retryError) {
       console.error("[certificate] render failed", retryError);
       return null;
@@ -627,8 +550,8 @@ export async function issueCertificate(input: CertificateInput): Promise<IssuedC
     // jsPDF is only needed at graduation time, so it is fetched on demand
     // instead of shipping ~350 kB in the initial bundle.
     const { jsPDF } = await import("jspdf");
-    const pdf = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4", compress: true });
-    pdf.addImage(dataUrl, "PNG", 0, 0, 297, 210, undefined, "FAST");
+    const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4", compress: true });
+    pdf.addImage(dataUrl, "PNG", 0, 0, 210, 297, undefined, "FAST");
     pdf.setProperties({
       title: `${ACADEMY_NAME} — ${input.courseName} Certificate`,
       subject: `Issued to ${input.studentName}`,

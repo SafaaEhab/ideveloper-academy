@@ -1,6 +1,5 @@
-﻿import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
-  ArrowLeft,
   ArrowRight,
   BarChart3,
   BookOpen,
@@ -50,8 +49,6 @@ import {
 import WebCourse from "@/components/WebCourse";
 import PythonRunner from "@/components/PythonRunner";
 import CertificateClaim from "@/components/CertificateClaim";
-import { useCourseCertificate } from "@/hooks/useCourseCertificate";
-import { getCertificateCourse } from "@/lib/certificateCourses";
 import ScratchBlocks from "@/components/ScratchBlocks";
 import LessonArt, {
   LessonMini,
@@ -67,57 +64,53 @@ const courseCatalog = [
   {
     name: "Scratch",
     description: "Visual stories, games, and creative thinking",
-    descriptionAr: "حكايات وألعاب وتفكير إبداعي بالبلوكات",
     icon: Sparkles,
     color: "from-pink-500/20 to-rose-500/5",
   },
   {
     name: "Robotics",
     description: "Build, control, and explore smart machines",
-    descriptionAr: "ابنِ روبوتات ذكية وتعلّم التحكم فيها",
     icon: Target,
     color: "from-orange-500/20 to-amber-500/5",
   },
   {
     name: "Web",
     description: "Create your first websites and digital ideas",
-    descriptionAr: "اعمل أول موقع ليك وأفكار رقمية",
     icon: Code2,
     color: "from-cyan-500/20 to-blue-500/5",
   },
   {
     name: "Python",
     description: "A five-month journey from basics to problem solving",
-    descriptionAr: "رحلة 5 شهور من الأساسيات لحل المشكلات",
     icon: BookOpen,
     color: "from-violet-500/20 to-indigo-500/5",
   },
 ] as const;
 
 const text = {
-  back: "العودة للرئيسية",
+  back: "Back to home",
   title: "Your learning space",
-  sub: "كود الكورس بيفتح لك الدروس",
+  sub: "Your course code unlocks the lessons",
   placeholder: "IDA-XXXXXXXX",
-  unlock: "افتح الكورس",
-  invalid: "الكود غير صحيح أو غير نشط. راجع الكود وحاول تاني.",
-  welcome: "أهلاً",
+  unlock: "Unlock course",
+  invalid: "That code is incorrect or inactive. Check it and try again.",
+  welcome: "Welcome",
   sessions: "sessions",
   coreTrack: "Core Python track",
   problemTrack: "Problem Solving track",
   coreSub: "From print() to functions",
   problemSub: "Applied challenges for the final month",
   roadmap: "Five-month roadmap",
-  curriculum: "خريطة المنهج",
-  progress: "تقدمك في المنهج",
+  curriculum: "Curriculum map",
+  progress: "Your progress",
   phase: "Phase",
   lesson: "Session",
   read: "Lesson guide",
   topics: "Key ideas",
   example: "Try the example",
   run: "Run example",
-  copied: "تم نسخ الكود",
-  copy: "نسخ الكود",
+  copied: "Code copied",
+  copy: "Copy code",
   mission: "Your mission",
   complete: "Mark session complete",
   completed: "session completed",
@@ -126,7 +119,7 @@ const text = {
   resetQuiz: "Reset quiz",
   correct: "Correct answer",
   tryAgain: "Read the guide and try again",
-  signOut: "تسجيل الخروج",
+  signOut: "Sign out",
   noPython: "Python is not enrolled for this student yet.",
   tip: "Coach tip",
   show: "Show explanation",
@@ -134,7 +127,7 @@ const text = {
 };
 
 export default function StudentPortal() {
-  useDocumentLocale("ar", "rtl");
+  useDocumentLocale("en", "ltr");
   const [code, setCode] = useState("");
   const [submitted, setSubmitted] = useState(false);
   const [track, setTrack] = useState<Track>("core");
@@ -168,6 +161,15 @@ export default function StudentPortal() {
     refetchOnWindowFocus: false,
   });
   const logout = trpc.portal.logout.useMutation();
+  // A browser back/forward cache restore can show a stale student page after the
+  // account was deleted or the session changed. Refetch the signed session.
+  useEffect(() => {
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) void sessionQuery.refetch();
+    };
+    window.addEventListener("pageshow", onPageShow);
+    return () => window.removeEventListener("pageshow", onPageShow);
+  }, [sessionQuery.refetch]);
   const student =
     (signedOut ? null : query.data ?? sessionQuery.data) ?? null;
   const learning = trpc.portal.learning.useQuery(undefined, {
@@ -250,10 +252,10 @@ export default function StudentPortal() {
   }, [student, courseName, curriculumLessons, learning.data]);
   const journey =
     portalView === "performance"
-      ? "أدائي وتقييماتي"
+      ? "My performance"
       : showChooser
-        ? "اختار كورسك"
-        : `رحلتك في ${courseName}`;
+        ? "Choose your course"
+        : `Your ${courseName} journey`;
   const phases = isScratch ? scratchPhases : curriculumPhases;
   const visibleLessons = useMemo(
     () =>
@@ -276,16 +278,6 @@ export default function StudentPortal() {
       : Math.round(
           (validCompletedLessons.length / curriculumLessons.length) * 100
         );
-  const certificateCourse = useMemo(
-    () => getCertificateCourse(effectiveCourse),
-    [effectiveCourse]
-  );
-  const certificate = useCourseCertificate({
-    studentName: student?.name,
-    accessCode: student?.accessCode,
-    isComplete: completionPercent === 100,
-    course: certificateCourse,
-  });
   const quizScore = selectedLesson.quiz.reduce(
     (score, item, index) =>
       score + (quizAnswers[index] === item.answer ? 1 : 0),
@@ -329,7 +321,9 @@ export default function StudentPortal() {
     setSelectedCourse(null);
     setPortalView("curriculum");
     await sessionQuery.refetch();
-    window.location.assign("/student");
+    // The gate renders from `signedOut`; no full reload is needed. Keep the URL
+    // on /student so signing out never lands on the public home page.
+    window.history.replaceState(null, "", "/student");
   };
   const chooseTrack = (nextTrack: Track) => {
     const pool = isScratch ? allScratchLessons : allPythonLessons;
@@ -404,11 +398,11 @@ export default function StudentPortal() {
 
   return (
     <div
-      dir="rtl"
-      lang="ar"
+      dir="ltr"
+      lang="en"
       className="min-h-screen bg-background text-foreground"
     >
-      <header dir="rtl" className="mx-auto mb-8 flex max-w-7xl flex-wrap items-center justify-between gap-x-4 gap-y-3 px-4 py-4 sm:px-5 sm:py-5 lg:px-8">
+      <header className="mx-auto mb-8 flex max-w-7xl flex-wrap items-center justify-between gap-x-4 gap-y-3 px-4 py-4 sm:px-5 sm:py-5 lg:px-8">
         <Link href="/" className="flex min-w-0 items-center gap-2 sm:gap-3">
           <span className="flex h-11 w-11 items-center justify-center overflow-hidden rounded-full bg-white ring-2 ring-primary/20">
             <img
@@ -418,7 +412,7 @@ export default function StudentPortal() {
             />
           </span>
           <span className="max-w-[8rem] text-[11px] font-semibold leading-4 sm:max-w-[16rem] sm:text-sm sm:leading-5">
-            أكاديمية البرمجة والروبوتات للأطفال
+            Coding &amp; Robotics Academy for Kids
           </span>
         </Link>
         <div className="flex items-center gap-3">
@@ -433,7 +427,7 @@ export default function StudentPortal() {
               variant="ghost"
               size="icon"
               onClick={toggleTheme}
-              aria-label="تبديل الوضع الليلي"
+              aria-label="Toggle dark mode"
             >
               {theme === "dark" ? (
                 <Sun className="h-4 w-4" />
@@ -448,7 +442,7 @@ export default function StudentPortal() {
       {sessionQuery.isLoading && !student ? (
         <main className="mx-auto flex min-h-[calc(100vh-90px)] max-w-7xl items-center justify-center px-5 pb-16 lg:px-8">
           <p className="text-sm text-muted-foreground">
-            جارٍ استعادة جلستك…
+            Restoring your session…
           </p>
         </main>
       ) : !student ? (
@@ -456,10 +450,11 @@ export default function StudentPortal() {
           <div className="w-full">
             <div className="mx-auto max-w-3xl text-center">
               <h1 className="mt-5 text-4xl font-bold tracking-tight md:text-6xl">
-                اختار كورسك وابدأ رحلتك
+                Choose your course and start your journey
               </h1>
               <p className="mx-auto mt-5 max-w-2xl text-lg leading-8 text-muted-foreground">
-                استخدم كود الكورس اللي معاك لفتح الدروس والمنهج كامل.
+                Use the course code you have to unlock all lessons and the full
+                curriculum.
               </p>
             </div>
             <div className="mx-auto mt-10 grid max-w-5xl gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -475,10 +470,10 @@ export default function StudentPortal() {
                     </div>
                     <h2 className="mt-6 text-center text-xl font-bold">{course.name}</h2>
                     <p className="mt-2 text-sm leading-6 text-muted-foreground">
-                      {course.descriptionAr}
+                      {course.description}
                     </p>
                     <div className="mt-6 text-xs font-semibold text-muted-foreground">
-                      التفاصيل هتظهر بعد إدخال الكود
+                      Details appear after you enter the code
                     </div>
                   </div>
                 );
@@ -489,14 +484,14 @@ export default function StudentPortal() {
                 <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-primary/10 text-primary">
                   <LockKeyhole className="h-6 w-6" />
                 </div>
-                <h2 className="mt-4 text-2xl font-bold">دخول المشتركين</h2>
+                <h2 className="mt-4 text-2xl font-bold">Student login</h2>
                 <p className="mt-2 text-sm text-muted-foreground">{text.sub}</p>
                 <form onSubmit={submit} className="mt-5 space-y-3">
                   <Label
                     htmlFor="student-access-code"
                     className="mb-1 block text-start text-sm font-medium"
                   >
-                    رمز دخول الطالب
+                    Student access code
                   </Label>
                   <Input
                     id="student-access-code"
@@ -513,7 +508,7 @@ export default function StudentPortal() {
                     disabled={!code || query.isFetching}
                   >
                     {query.isFetching ? "..." : text.unlock}
-                    <ArrowLeft className="ms-2 h-5 w-5" />
+                    <ArrowRight className="ms-2 h-5 w-5" />
                   </Button>
                 </form>
                 {submitted && !student && !query.isFetching && (
@@ -527,10 +522,10 @@ export default function StudentPortal() {
         </main>
       ) : (
         <main className="mx-auto max-w-7xl px-5 pb-20 pt-8 lg:px-8">
-          <div dir="rtl" className="mb-8 flex flex-col justify-between gap-5 md:flex-row md:items-end">
-            <div dir="rtl">
+          <div className="mb-8 flex flex-col justify-between gap-5 md:flex-row md:items-end">
+            <div>
               <div className="text-sm font-semibold text-primary">
-                {text.welcome}، {student.name}
+                {text.welcome}, {student.name}
               </div>
               <h1 className="mt-3 break-words text-4xl font-bold tracking-tight md:text-6xl">
                 {journey}
@@ -545,14 +540,14 @@ export default function StudentPortal() {
               {text.signOut}
             </Button>
           </div>
-          <div dir="rtl" className="mb-6 flex flex-wrap gap-2 rounded-2xl border border-border bg-card/60 p-2">
+          <div className="mb-6 flex flex-wrap gap-2 rounded-2xl border border-border bg-card/60 p-2">
             <Button
               variant={portalView === "curriculum" ? "default" : "ghost"}
               className="rounded-xl"
               onClick={() => setPortalView("curriculum")}
             >
               <BookOpen className="me-2 h-4 w-4" />
-              رحلتي الدراسية
+              My learning
             </Button>
             <Button
               variant={portalView === "performance" ? "default" : "ghost"}
@@ -560,7 +555,7 @@ export default function StudentPortal() {
               onClick={() => setPortalView("performance")}
             >
               <BarChart3 className="me-2 h-4 w-4" />
-              أدائي وتقييماتي
+              My performance
             </Button>
           </div>
           {portalView === "performance" ? (
@@ -600,6 +595,7 @@ export default function StudentPortal() {
                     <button
                       key={course.name}
                       type="button"
+                      dir="ltr"
                       onClick={() => setSelectedCourse(course.name)}
                       className={`group rounded-[1.75rem] border border-border bg-gradient-to-br ${course.color} p-6 text-start transition hover:-translate-y-1 hover:border-primary/40 hover:shadow-xl`}
                     >
@@ -619,7 +615,7 @@ export default function StudentPortal() {
                 })}
             </div>
           )}
-          {!showChooser && student ? <StudentAssignments /> : null}
+          {!showChooser && student ? <StudentAssignments course={effectiveCourse} /> : null}
           {(student.courses?.includes("Python") ||
             student.courses?.includes("Scratch")) &&
           (effectiveCourse === "Python" || effectiveCourse === "Scratch") ? (
@@ -628,15 +624,15 @@ export default function StudentPortal() {
                 <div className="grid gap-4">
                   <Card className="overflow-hidden rounded-[2rem] border-primary/20 bg-gradient-to-br from-primary/15 via-card to-card">
                     <CardContent className="p-6 md:p-8">
-                      <div dir="rtl" className="flex items-start justify-between gap-4">
+                      <div className="flex items-start justify-between gap-4">
                         <div>
                           <h2 className="text-2xl font-bold sm:text-3xl">
                             {text.curriculum}
                           </h2>
                           <p className="mt-2 max-w-xl text-sm text-muted-foreground sm:text-base">
                             {isScratch
-                              ? "رحلة 3 شهور في عالم الألعاب من أول خطوة للتحدي الأخير."
-                              : "رحلة 5 شهور من الأساسيات لحل المشكلات."}
+                              ? "A three-month journey through games, from your first step to the final challenge."
+                              : "A five-month journey from the basics to problem solving."}
                           </p>
                         </div>
                         {isScratch ? (
@@ -653,7 +649,7 @@ export default function StudentPortal() {
                           </div>
                         )}
                       </div>
-                      <div dir="rtl" className="mt-7 flex items-center justify-between text-sm sm:text-base">
+                      <div className="mt-7 flex items-center justify-between text-sm sm:text-base">
                         <span>{text.progress}</span>
                         <b>{completionPercent}%</b>
                       </div>
@@ -661,22 +657,16 @@ export default function StudentPortal() {
                         value={completionPercent}
                         className="mt-2 h-3"
                       />
-                      <p dir="rtl" className="mt-2 text-[11px] leading-5 text-muted-foreground">
-                        هذا الشريط يعتمد على علامات الدروس المحفوظة في هذا
-                        المتصفح، وليس على تقييمات المدرّب. التقدم الرسمي يظهر في
-                        «أدائي وتقييماتي».
+                      <p className="mt-2 text-[11px] leading-5 text-muted-foreground">
+                        This bar is based on lesson checkmarks saved in this
+                        browser, not on coach evaluations. Official progress
+                        appears under “My performance”.
                       </p>
-                      {certificateCourse ? (
-                        <CertificateClaim
-                          courseName={certificateCourse.courseName}
-                          sessionCount={certificateCourse.sessionCount}
-                          monthCount={certificateCourse.monthCount}
-                          complete={certificate.canClaim}
-                          busy={certificate.busy}
-                          issued={certificate.issued}
-                          onDownload={certificate.download}
-                        />
-                      ) : null}
+                      <CertificateClaim
+                        studentName={student.name}
+                        courseName={courseName}
+                        complete={completionPercent === 100}
+                      />
                     </CardContent>
                   </Card>
                 </div>
@@ -1313,7 +1303,7 @@ export default function StudentPortal() {
             onClick={() => setZoomedImage(null)}
           >
             <X className="h-4 w-4" />
-            Close - Ø§Ù‚ÙÙ„
+            Close
           </button>
           <figure
             className="max-h-[90vh] max-w-[95vw]"

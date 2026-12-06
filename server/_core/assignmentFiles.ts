@@ -1,5 +1,5 @@
 import type { Express, Request, Response } from "express";
-import { getAssignmentFile, getInstructorByUserId, isGroupAuthorizedForInstructor } from "../db";
+import { getAssignmentFile, getInstructorByUserId, getStudentById, isGroupAuthorizedForInstructor } from "../db";
 import { sdk } from "./sdk";
 import { readStudentSessionFromRequest } from "./studentSession";
 
@@ -26,7 +26,10 @@ export function registerAssignmentFileRoutes(app: Express): void {
     let allowed = false;
     const studentId = await readStudentSessionFromRequest(req);
     if (studentId != null && studentId === row.submission.studentId) {
-      allowed = true;
+      // A paused or removed student keeps a signed cookie until it expires, so
+      // re-check that the account is still active before sending the file.
+      const student = await getStudentById(studentId, { activeOnly: true });
+      if (student) allowed = true;
     }
 
     if (!allowed) {

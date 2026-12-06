@@ -46,7 +46,7 @@ export default function CourseWaitlistDialog({ open, onOpenChange, course }: Pro
     if (!course) return;
     const phoneResult = validatePhone(phone);
     if (!name.trim()) {
-      setError("Write your name");
+      setError("اكتب الاسم");
       return;
     }
     if (!phoneResult.ok) {
@@ -54,7 +54,7 @@ export default function CourseWaitlistDialog({ open, onOpenChange, course }: Pro
       return;
     }
     if (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
-      setError("Enter a valid email");
+      setError("اكتب بريدًا إلكترونيًا صحيحًا");
       return;
     }
     setError(null);
@@ -67,9 +67,9 @@ export default function CourseWaitlistDialog({ open, onOpenChange, course }: Pro
         note: note.trim(),
       });
       setRequested(true);
-      toast.success("You are on the waiting list");
+      toast.success("تم تسجيلك في قائمة الانتظار");
     } catch (cause) {
-      const message = cause instanceof Error ? cause.message : "The request could not be saved";
+      const message = cause instanceof Error ? cause.message : "تعذر حفظ الطلب";
       setError(message);
       toast.error(message);
     }
@@ -79,7 +79,7 @@ export default function CourseWaitlistDialog({ open, onOpenChange, course }: Pro
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-lg" dir="rtl">
         <DialogHeader>
-          <DialogTitle>Join waiting list — {course ?? "Course"}</DialogTitle>
+          <DialogTitle>قائمة انتظار — {course ?? "الكورس"}</DialogTitle>
           <DialogDescription>
             نسجّل طلبك ونبلغك أول ما يفتح الحجز. البيانات بتتحفظ في الأكاديمية.
           </DialogDescription>

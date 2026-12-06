@@ -79,6 +79,25 @@ export default function AccountsDashboard() {
   const data = dashboard.data;
   const rows = data?.overdue ?? [];
 
+  if (dashboard.isError) {
+    return (
+      <Card className="rounded-3xl border-destructive/30">
+        <CardContent className="p-6 text-sm leading-7 text-destructive">
+          تعذر تحميل بيانات الحسابات. تحقق من الاتصال ثم أعد المحاولة — الأرقام
+          لا تُعرض كأصفار حتى لا تُقرأ بالخطأ.
+          <Button
+            size="sm"
+            variant="outline"
+            className="ms-3 rounded-lg"
+            onClick={() => dashboard.refetch()}
+          >
+            إعادة المحاولة
+          </Button>
+        </CardContent>
+      </Card>
+    );
+  }
+
   return (
     <div className="space-y-5">
       <div>

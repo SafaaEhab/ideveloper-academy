@@ -25,7 +25,7 @@ function readFile(file: File): Promise<string> {
   });
 }
 
-export default function StudentAssignments() {
+export default function StudentAssignments({ course }: { course?: string | null }) {
   const utils = trpc.useUtils();
   const assignments = trpc.portal.assignments.useQuery(undefined, {
     retry: false,
@@ -40,12 +40,17 @@ export default function StudentAssignments() {
   const [fileError, setFileError] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
-  const rows = useMemo(() => assignments.data ?? [], [assignments.data]);
+  // The portal shows one course at a time, so an assignment from another course
+  // must not appear under the open curriculum.
+  const rows = useMemo(() => {
+    const all = assignments.data ?? [];
+    return course ? all.filter(row => row.assignment.course === course) : all;
+  }, [assignments.data, course]);
 
-  const openForm = (id: number) => {
-    setOpenId(id);
-    setText("");
-    setCode("");
+  const openForm = (row: (typeof rows)[number]) => {
+    setOpenId(row.assignment.id);
+    setText(row.submission?.textResponse ?? "");
+    setCode(row.submission?.codeResponse ?? "");
     setFile(null);
     setFileError(null);
   };
@@ -98,7 +103,7 @@ export default function StudentAssignments() {
     return (
       <Card className="mb-6 rounded-3xl">
         <CardContent className="flex items-center gap-2 p-5 text-sm text-muted-foreground">
-          <Loader2 className="h-4 w-4 animate-spin" /> جارٍ تحميل الواجبات…
+          <Loader2 className="h-4 w-4 animate-spin" /> Loading assignments…
         </CardContent>
       </Card>
     );
@@ -108,7 +113,7 @@ export default function StudentAssignments() {
     return (
       <Card className="mb-6 rounded-3xl border-destructive/30">
         <CardContent className="p-5 text-sm text-destructive">
-          تعذّر تحميل الواجبات الآن. جرّب تحديث الصفحة.
+          Assignments could not be loaded right now. Try refreshing the page.
         </CardContent>
       </Card>
     );
@@ -117,15 +122,16 @@ export default function StudentAssignments() {
   if (rows.length === 0) return null;
 
   return (
-    <Card className="mb-6 rounded-3xl" dir="rtl">
+    <Card className="mb-6 rounded-3xl">
       <CardContent className="space-y-4 p-5">
         <div>
           <h2 className="flex items-center gap-2 text-lg font-bold">
             <FileText className="h-5 w-5 text-primary" />
-            الواجبات والتكليفات
+            Assignments &amp; tasks
           </h2>
           <p className="mt-1 text-xs leading-6 text-muted-foreground">
-            سلّم الواجب هنا ليتحفظ في سجلك ويراه المدرّب. يمكنك كتابة إجابة، إضافة كود، أو رفع ملف.
+            Submit your work here so it is saved in your record and visible to
+            your coach. You can write an answer, add code, or upload a file.
           </p>
         </div>
 
@@ -133,12 +139,12 @@ export default function StudentAssignments() {
           {rows.map(row => {
             const submission = row.submission;
             const status = submission?.status === "graded"
-              ? "تم التصحيح"
+              ? "Graded"
               : submission
                 ? submission.late
-                  ? "تم التسليم متأخرًا"
-                  : "تم التسليم"
-                : "لم يتم التسليم";
+                  ? "Submitted late"
+                  : "Submitted"
+                : "Not submitted";
             return (
               <div key={row.assignment.id} className="rounded-2xl border border-border/70 p-4">
                 <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
@@ -160,14 +166,18 @@ export default function StudentAssignments() {
                       {row.assignment.dueAt ? (
                         <span className="inline-flex items-center gap-1">
                           <Clock className="h-3.5 w-3.5" />
-                          Due {new Date(row.assignment.dueAt).toLocaleString()}
+                          Due{" "}
+                          {new Date(row.assignment.dueAt).toLocaleString(
+                            "en-GB",
+                            { dateStyle: "medium", timeStyle: "short" },
+                          )}
                         </span>
                       ) : null}
                       <span>Max grade: {row.assignment.maxGrade}</span>
                     </div>
                     {submission?.status === "graded" ? (
                       <div className="mt-3 rounded-xl bg-emerald-500/10 px-3 py-2 text-sm">
-                        <span className="font-bold">الدرجة: {submission.grade} / {row.assignment.maxGrade}</span>
+                        <span className="font-bold">Grade: {submission.grade} / {row.assignment.maxGrade}</span>
                         {submission.feedback ? (
                           <p className="mt-1 whitespace-pre-wrap text-muted-foreground">{submission.feedback}</p>
                         ) : null}
@@ -193,34 +203,41 @@ export default function StudentAssignments() {
                       </a>
                     ) : null}
                   </div>
-                  {submission?.status !== "graded" ? (
-                    <Button
-                      type="button"
-                      className="rounded-xl"
-                      onClick={() => openForm(row.assignment.id)}
-                    >
-                      {submission ? "Update submission" : "Submit work"}
-                    </Button>
-                  ) : null}
+                  <Button
+                    type="button"
+                    className="rounded-xl"
+                    onClick={() => openForm(row)}
+                  >
+                    {submission?.status === "graded"
+                      ? "Request regrade"
+                      : submission
+                        ? "Update submission"
+                        : "Submit work"}
+                  </Button>
                 </div>
 
                 {openId === row.assignment.id ? (
                   <div className="mt-4 space-y-3 border-t border-border/70 pt-4">
+                    {submission?.status === "graded" ? (
+                      <p className="rounded-xl bg-amber-500/10 px-3 py-2 text-xs leading-6 text-amber-700 dark:text-amber-300">
+                        Resubmitting clears the current grade and sends the work back for review.
+                      </p>
+                    ) : null}
                     <div>
                       <label htmlFor={`answer-${row.assignment.id}`} className="mb-1.5 block text-xs font-semibold">
-                        إجابة مكتوبة (اختياري حسب نوع الواجب)
+                        Written answer (optional, depending on the assignment)
                       </label>
                       <Textarea
                         id={`answer-${row.assignment.id}`}
                         value={text}
                         onChange={event => setText(event.target.value)}
                         rows={3}
-                        placeholder="اكتب إجابتك هنا"
+                        placeholder="Write your answer here"
                       />
                     </div>
                     <div>
                       <label htmlFor={`code-${row.assignment.id}`} className="mb-1.5 block text-xs font-semibold">
-                        كود (اختياري)
+                        Code (optional)
                       </label>
                       <Textarea
                         id={`code-${row.assignment.id}`}
@@ -229,7 +246,7 @@ export default function StudentAssignments() {
                         rows={5}
                         dir="ltr"
                         className="font-mono text-xs"
-                        placeholder="# اكتب الكود هنا"
+                        placeholder="# Write the code here"
                       />
                     </div>
                     <div className="rounded-xl border border-dashed border-border p-3">
@@ -243,12 +260,12 @@ export default function StudentAssignments() {
                       <div className="flex flex-wrap items-center gap-2">
                         <Button type="button" variant="outline" className="rounded-xl" onClick={() => fileRef.current?.click()}>
                           <Upload className="me-2 h-4 w-4" />
-                          اختر ملفًا
+                          Choose a file
                         </Button>
-                        <span className="text-xs text-muted-foreground">{file ? file.name : `حتى 3 MB — ${ALLOWED_FILES}`}</span>
+                        <span className="text-xs text-muted-foreground">{file ? file.name : `Up to 3 MB — ${ALLOWED_FILES}`}</span>
                         {file ? (
                           <Button type="button" variant="ghost" size="sm" onClick={() => setFile(null)}>
-                            إزالة
+                            Remove
                           </Button>
                         ) : null}
                       </div>
@@ -262,10 +279,14 @@ export default function StudentAssignments() {
                         onClick={() => send(row.assignment.id)}
                       >
                         {submit.isPending ? <Loader2 className="me-2 h-4 w-4 animate-spin" /> : <Send className="me-2 h-4 w-4" />}
-                        {submit.isPending ? "جارٍ التسليم…" : "سلّم الواجب"}
+                        {submit.isPending
+                          ? "Submitting…"
+                          : submission?.status === "graded"
+                            ? "Resubmit for grading"
+                            : "Submit assignment"}
                       </Button>
                       <Button type="button" variant="ghost" onClick={() => setOpenId(null)}>
-                        إلغاء
+                        Cancel
                       </Button>
                     </div>
                   </div>

@@ -1,6 +1,6 @@
 import { COOKIE_NAME, ONE_YEAR_MS } from "@shared/const";
 import type { Express, Request, Response } from "express";
-import { ensureAdminByEmail, isAdminEmail } from "../db";
+import { credentialFingerprint, ensureAdminByEmail, getCredentialByEmail, isAdminEmail } from "../db";
 import { getSessionCookieOptions } from "./cookies";
 import { ENV } from "./env";
 import { sdk } from "./sdk";
@@ -32,9 +32,13 @@ export function registerDevAuthRoutes(app: Express) {
         res.status(500).json({ error: "Failed to create admin user" });
         return;
       }
+      const credential = await getCredentialByEmail(user.email ?? email);
       const sessionToken = await sdk.createSessionToken(user.openId, {
         name: user.name || "",
         expiresInMs: ONE_YEAR_MS,
+        ...(credential
+          ? { credential: credentialFingerprint(credential.passwordHash, credential.salt) }
+          : {}),
       });
       const cookieOptions = getSessionCookieOptions(req);
       res.cookie(COOKIE_NAME, sessionToken, { ...cookieOptions, maxAge: ONE_YEAR_MS });

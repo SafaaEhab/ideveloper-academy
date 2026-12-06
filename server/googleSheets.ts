@@ -20,7 +20,7 @@ import {
 
 export type FetchLike = typeof fetch;
 
-type ServiceAccount = {
+export type ServiceAccount = {
   clientEmail: string;
   privateKey: string;
 };
@@ -72,7 +72,7 @@ function normalizePrivateKey(value: string): string {
   return value.replace(/\\n/g, "\n").trim();
 }
 
-function serviceAccountFromEnv(): ServiceAccount | null {
+export function serviceAccountFromEnv(): ServiceAccount | null {
   const json =
     process.env.GOOGLE_SHEETS_CREDENTIALS_JSON ??
     process.env.GOOGLE_SERVICE_ACCOUNT_JSON ??
@@ -286,7 +286,7 @@ type SheetsResponse = {
   json: unknown;
 };
 
-async function sheetsRequest(
+export async function sheetsRequest(
   config: { account: ServiceAccount; spreadsheetId: string },
   path: string,
   init: RequestInit,

@@ -85,9 +85,9 @@ export function metadataForPath(pathname: string): PageMetadata {
 
   if (path === "/student") {
     return {
-      title: "بوابة الطالب | iDeveloper Academy",
+      title: "Student Portal | iDeveloper Academy",
       description:
-        "دخول الطلاب إلى الكورسات والمنهج ومتابعة التقدم في أكاديمية iDeveloper.",
+        "Student access to courses, curriculum, and progress tracking at iDeveloper Academy.",
       canonicalPath: path,
     };
   }

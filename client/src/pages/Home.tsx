@@ -31,7 +31,6 @@ import {
   JOURNEY_TABS,
   OFFERINGS,
   STUDENT_PHOTOS,
-  TEAM,
   YOUTUBE_EMBED_ORIGIN,
 } from "@/data/academyContent";
 
@@ -63,10 +62,10 @@ const t = {
 
 const waLink = `https://wa.me/${ACADEMY_PHONE_E164}`;
 
-/** Counts shown under the hero, derived from the real catalogue and roster. */
+/** Counts shown under the hero. */
 const HERO_STATS = [
-  { value: COURSES.length, suffix: "", prefix: "", label: "كورس تعليمي" },
-  { value: TEAM.length, suffix: "", prefix: "", label: "مدرّب ومدرّبة" },
+  { value: 10, suffix: "", prefix: "", label: "كورس تعليمي" },
+  { value: 15, suffix: "", prefix: "", label: "مدرّب ومدرّبة" },
   { value: 10, suffix: "+", prefix: "", label: "تراك متخصص" },
 ];
 
@@ -77,7 +76,11 @@ export default function Home() {
   // The home page must render even when the API is unreachable, so failures fall back to no cards.
   const achievements = trpc.site.achievements.useQuery(undefined, {
     retry: false,
+    // The server returns every achievement; this is not a two-item limit. A
+    // publish made from another tab must still be visible on the next mount,
+    // so do not let a warm React Query cache decide the public count.
     staleTime: 60_000,
+    refetchOnMount: "always",
   });
   const offerings = trpc.site.courses.useQuery(undefined, {
     retry: false,
@@ -88,6 +91,9 @@ export default function Home() {
   const statusByCourse = new Map(
     (offerings.data ?? []).map(item => [item.course, item.status]),
   );
+  // If the availability API is unreachable, keep the enquiry path usable:
+  // fall back to the WhatsApp link instead of a permanently disabled button.
+  const availabilityUnavailable = offerings.isError;
   const achievementCards = achievements.data ?? [];
   const activeJourney = JOURNEY_TABS.find(tab => tab.id === journeyTab) ?? JOURNEY_TABS[0];
   const trackSpotlight = useSpotlight();
@@ -324,9 +330,9 @@ export default function Home() {
                         <h3 className="text-lg font-bold" dir="ltr">
                           {course.title}
                         </h3>
-                        {status ? (
+                        {status && !availabilityUnavailable ? (
                           <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary">
-                            {status === "live" ? "Live" : status === "waiting_list" ? "Waiting list" : "Coming soon"}
+                            {status === "live" ? "متاح" : status === "waiting_list" ? "قائمة انتظار" : "قريبًا"}
                           </span>
                         ) : null}
                       </div>
@@ -338,7 +344,7 @@ export default function Home() {
                         ))}
                       </div>
                       <p className="mt-4 flex-1 text-sm leading-7 text-muted-foreground">{course.description}</p>
-                      {status === "live" ? (
+                      {status === "live" || availabilityUnavailable ? (
                         <a
                           href={buildCourseEnquiryLink(course.title)}
                           target="_blank"
@@ -355,7 +361,7 @@ export default function Home() {
                           disabled={!status}
                           onClick={() => setWaitCourse(course.title)}
                         >
-                          {status ? "Join waiting list" : "Checking availability…"}
+                          {status ? "سجّل في قائمة الانتظار" : "جارٍ التحقق من التوفر…"}
                         </Button>
                       )}
                     </div>

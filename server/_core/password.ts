@@ -63,8 +63,15 @@ export function clearRateLimit(key: string): void {
 export function rateLimitKey(req: Request, scope: string): string {
   const headers = (req?.headers ?? {}) as Record<string, string | string[] | undefined>;
   const forwarded = headers["x-forwarded-for"];
+  const chain = (Array.isArray(forwarded) ? forwarded.join(",") : forwarded ?? "")
+    .split(",")
+    .map(value => value.trim())
+    .filter(Boolean);
+  // Only the right-most hop is appended by our own reverse proxy; everything
+  // to its left is caller-supplied, so keying on the first value would let a
+  // script rotate the header and bypass the limit.
   const ip =
-    (Array.isArray(forwarded) ? forwarded[0] : forwarded?.split(",")[0])?.trim() ||
+    chain.at(-1) ||
     req?.ip ||
     req?.socket?.remoteAddress ||
     "unknown";

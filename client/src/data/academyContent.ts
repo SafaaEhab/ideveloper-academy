@@ -25,7 +25,6 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/#about", label: "عن الأكاديمية" },
   { href: "/courses", label: "الكورسات" },
   { href: "/#projects", label: "مشاريع الطلبة" },
-  { href: "/register", label: "التسجيل" },
 ];
 
 export const HERO_POINTS = [

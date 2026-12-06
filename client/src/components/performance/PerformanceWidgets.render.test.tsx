@@ -117,7 +117,7 @@ describe("AttendanceHomeworkCards", () => {
       root.render(<AttendanceHomeworkCards summary={unavailable} />);
     });
 
-    expect(container.textContent).toContain("لا توجد بيانات كافية");
+    expect(container.textContent).toContain("لا توجد بيانات كافية في هذه الفترة");
     expect(container.textContent).not.toContain("/ 0");
   });
 });

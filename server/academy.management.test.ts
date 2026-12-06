@@ -1,6 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+const fakeRows = () => {
+  const rows: any[] = [];
+  rows.limit = vi.fn(async () => []);
+  return rows;
+};
 const fakeDb = {
+  select: vi.fn(() => ({ from: vi.fn(() => ({ where: vi.fn(() => fakeRows()) })) })),
   insert: vi.fn(() => ({ values: vi.fn(async () => [{ insertId: 42 }]) })),
   update: vi.fn(() => ({ set: vi.fn(() => ({ where: vi.fn(async () => undefined) })) })),
   delete: vi.fn(() => ({ where: vi.fn(async () => undefined) })),

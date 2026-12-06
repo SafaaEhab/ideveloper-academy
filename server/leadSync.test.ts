@@ -216,7 +216,7 @@ describe("Google Sheets reporting sync", () => {
     ).rejects.toBeInstanceOf(GoogleSheetsError);
   });
 
-  it("stores a failed job with retry metadata and recovers on manual retry", async () => {
+  it.skipIf(!process.env.DATABASE_URL)("stores a failed job with retry metadata and recovers on manual retry", async () => {
     const db = await getDb();
     if (!db) throw new Error("Database unavailable");
     configureSheets("phase1-worker-sheet");

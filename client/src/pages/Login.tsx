@@ -25,7 +25,12 @@ export default function Login() {
   const [location] = useLocation();
 
   const explicitReturnTo = searchParams.get("returnTo");
-  const returnTo = explicitReturnTo ?? "/student";
+  // Only allow same-site paths — never a full URL or a protocol-relative one,
+  // otherwise `returnTo=https://evil…` would become an open redirect.
+  const returnTo =
+    explicitReturnTo && explicitReturnTo.startsWith("/") && !explicitReturnTo.startsWith("//")
+      ? explicitReturnTo
+      : "/student";
   const isSignup = mode === "signup";
   const canSubmit =
     email.trim().length > 0 &&

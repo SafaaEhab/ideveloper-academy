@@ -226,6 +226,25 @@ export default function FinanceSettingsPanel() {
     });
   };
 
+  if (settings.isError) {
+    return (
+      <Card className="rounded-3xl border-destructive/30">
+        <CardContent className="p-6 text-sm leading-7 text-destructive">
+          تعذر تحميل إعدادات المدفوعات. الحفظ متوقف حتى تُحمَّل القيم الحالية،
+          حتى لا تُستبدل بيانات التحويل بقيم افتراضية.
+          <Button
+            size="sm"
+            variant="outline"
+            className="ms-3 rounded-lg"
+            onClick={() => settings.refetch()}
+          >
+            إعادة المحاولة
+          </Button>
+        </CardContent>
+      </Card>
+    );
+  }
+
   if (settings.isLoading) {
     return <div className="h-40 animate-pulse rounded-3xl bg-muted/50" />;
   }
@@ -325,7 +344,7 @@ export default function FinanceSettingsPanel() {
             <div><Label className="mb-1 block text-xs">قالب تذكير الدفع</Label><Input value={form.paymentReminderTemplateName} onChange={e => setForm({ ...form, paymentReminderTemplateName: e.target.value })} dir="ltr" placeholder="payment_reminder_ar" /></div>
           </div>
           <label className="flex items-center gap-2 text-sm"><Checkbox checked={form.requireMarketingConsent} onCheckedChange={value => setForm({ ...form, requireMarketingConsent: Boolean(value) })} />اشتراط موافقة واتساب للحملات التسويقية</label>
-          <Button className="gap-2" disabled={update.isPending} onClick={save}>
+          <Button className="gap-2" disabled={update.isPending || !loaded} onClick={save}>
             <Save className="h-4 w-4" />
             {update.isPending ? "جاري الحفظ…" : "حفظ كل الإعدادات"}
           </Button>

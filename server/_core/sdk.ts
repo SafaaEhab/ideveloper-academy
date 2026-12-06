@@ -22,6 +22,8 @@ export type SessionPayload = {
   openId: string;
   appId: string;
   name: string;
+  /** Fingerprint of the current password credential, for password accounts. */
+  credential?: string;
 };
 
 const EXCHANGE_TOKEN_PATH = `/webdev.v1.WebDevAuthPublicService/ExchangeToken`;
@@ -165,13 +167,14 @@ class SDKServer {
    */
   async createSessionToken(
     openId: string,
-    options: { expiresInMs?: number; name?: string } = {}
+    options: { expiresInMs?: number; name?: string; credential?: string } = {}
   ): Promise<string> {
     return this.signSession(
       {
         openId,
         appId: ENV.appId,
         name: options.name || "",
+        ...(options.credential ? { credential: options.credential } : {}),
       },
       options
     );
@@ -185,20 +188,26 @@ class SDKServer {
     const expiresInMs = options.expiresInMs ?? ONE_YEAR_MS;
     const expirationSeconds = Math.floor((issuedAt + expiresInMs) / 1000);
     const secretKey = this.getSessionSecret();
-
-    return new SignJWT({
+    const body: Record<string, unknown> = {
       openId: payload.openId,
       appId: payload.appId,
       name: payload.name,
-    })
+    };
+    if (payload.credential) body.credential = payload.credential;
+
+    return new SignJWT(body)
       .setProtectedHeader({ alg: "HS256", typ: "JWT" })
+      // Marks a post-remediation token. Tokens minted before this claim existed
+      // are intentionally rejected once; the credential fingerprint below is
+      // what distinguishes account generations after that.
+      .setIssuedAt(Math.floor(issuedAt / 1000))
       .setExpirationTime(expirationSeconds)
       .sign(secretKey);
   }
 
   async verifySession(
     cookieValue: string | undefined | null
-  ): Promise<{ openId: string; appId: string; name: string } | null> {
+  ): Promise<{ openId: string; appId: string; name: string; issuedAt: number; credential: string | null } | null> {
     if (!cookieValue) {
       console.warn("[Auth] Missing session cookie");
       return null;
@@ -209,7 +218,7 @@ class SDKServer {
       const { payload } = await jwtVerify(cookieValue, secretKey, {
         algorithms: ["HS256"],
       });
-      const { openId, appId, name } = payload as Record<string, unknown>;
+      const { openId, appId, name, iat, credential } = payload as Record<string, unknown>;
 
       // openId is the only hard requirement. appId/name can be empty in local
       // dev when VITE_APP_ID is not configured (dev-login flow).
@@ -217,11 +226,24 @@ class SDKServer {
         console.warn("[Auth] Session payload missing openId");
         return null;
       }
+      // A token without iat predates account-generation revocation. Reject it
+      // once, rather than letting an old instructor token survive a delete and
+      // become valid again when the same address is re-created.
+      if (typeof iat !== "number" || !Number.isFinite(iat)) {
+        // Cron callbacks are signed by the scheduler, not by createSessionToken,
+        // and carry no user account to revoke. Keep that one system identity.
+        if (!openId.startsWith(CRON_OPEN_ID_PREFIX)) {
+          console.warn("[Auth] Session payload missing issued-at");
+          return null;
+        }
+      }
 
       return {
         openId,
         appId: typeof appId === "string" ? appId : "",
         name: typeof name === "string" ? name : "",
+        issuedAt: typeof iat === "number" && Number.isFinite(iat) ? iat : 0,
+        credential: typeof credential === "string" && credential ? credential : null,
       };
     } catch (error) {
       console.warn("[Auth] Session verification failed", String(error));
@@ -307,6 +329,34 @@ class SDKServer {
 
     if (!user) {
       throw ForbiddenError("User not found");
+    }
+
+    // Password sessions are bound to the exact credential that minted them.
+    // Deleting an instructor removes that credential; re-creating the same
+    // address writes a new hash/salt. Both the old token (missing the claim)
+    // and a token minted with the old password (fingerprint mismatch) fail here
+    // even if the openId is reused for the new account.
+    if (session.openId.startsWith("email:")) {
+      const currentCredential = await db.getCredentialByEmail(user.email ?? "");
+      if (currentCredential) {
+        const expected = db.credentialFingerprint(
+          currentCredential.passwordHash,
+          currentCredential.salt,
+        );
+        if (session.credential !== expected) {
+          throw ForbiddenError("Session credential is no longer valid");
+        }
+      }
+    }
+
+    // A deactivated instructor keeps the credential so reactivation is possible,
+    // but every request must be denied in the meantime. This also closes any
+    // already-issued cookie without needing a server-side session table.
+    if (user.role === "instructor") {
+      const instructor = await db.getInstructorByUserId(user.id);
+      if (!instructor || !instructor.active) {
+        throw ForbiddenError("This account is disabled");
+      }
     }
 
     // Auto-promote allowlisted admin emails, so someone invited after their
