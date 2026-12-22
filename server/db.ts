@@ -1,8 +1,8 @@
-import { and, asc, desc, eq, gte, inArray, lte, ne, or } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lte, ne, or } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
 import { createHash, randomUUID } from "node:crypto";
-import { InsertUser, users, groups, groupSessions, sessionExceptions, students, studentCourses, achievements, announcements, userCredentials, adminInvites, accessRequests, instructors, studentEvaluations, CourseName, type AttendanceState, type HomeworkState, type Instructor, curriculumCurricula, curriculumLessons, studentProgress, type CurriculumCurriculum, type CurriculumLesson, type StudentProgress, courseOfferings, courseWaitingList, registrationRequests, quizAttempts, assignments, assignmentSubmissions, assignmentFiles, type CourseOffering, type CourseOfferingStatus, type RegistrationRequest, type RegistrationStatus, type Assignment, type AssignmentSubmission } from "../drizzle/schema";
-export type { AttendanceState, HomeworkState, Instructor, CurriculumCurriculum, CurriculumLesson, StudentProgress, CourseOffering, CourseOfferingStatus, RegistrationRequest, RegistrationStatus, Assignment, AssignmentSubmission } from "../drizzle/schema";
+import { InsertUser, users, groups, groupSessions, sessionExceptions, students, studentCourses, achievements, announcements, userCredentials, adminInvites, accessRequests, instructors, studentEvaluations, CourseName, type AttendanceState, type HomeworkState, type Instructor, curriculumCurricula, curriculumLessons, studentProgress, type CurriculumCurriculum, type CurriculumLesson, type StudentProgress, courseOfferings, courseWaitingList, registrationRequests, quizAttempts, assignments, assignmentSubmissions, assignmentFiles, assignmentAttachments, type CourseOffering, type CourseOfferingStatus, type RegistrationRequest, type RegistrationStatus, type Assignment, type AssignmentSubmission, type AssignmentAttachment } from "../drizzle/schema";
+export type { AttendanceState, HomeworkState, Instructor, CurriculumCurriculum, CurriculumLesson, StudentProgress, CourseOffering, CourseOfferingStatus, RegistrationRequest, RegistrationStatus, Assignment, AssignmentSubmission, AssignmentAttachment } from "../drizzle/schema";
 import { ENV } from "./_core/env";
 import { readAnnouncement, type ParsedAnnouncement } from "./announcement";
 import { hashPassword } from "./_core/password";
@@ -41,6 +41,9 @@ export async function insertStudentWithCourses(
     groupId?: number | null;
     courses: CourseName[];
     status?: "active" | "paused";
+    nextPaymentDate?: string | null;
+    nextPaymentAmountMinor?: number | null;
+    nextPaymentNote?: string | null;
   },
   accessCode: string,
 ): Promise<number> {
@@ -51,6 +54,13 @@ export async function insertStudentWithCourses(
     groupId: values.groupId ?? null,
     accessCode,
     status: values.status ?? "active",
+    nextPaymentDate: values.nextPaymentDate || null,
+    nextPaymentAmountMinor: values.nextPaymentDate
+      ? values.nextPaymentAmountMinor ?? null
+      : null,
+    nextPaymentNote: values.nextPaymentDate
+      ? values.nextPaymentNote?.trim() || null
+      : null,
   });
   const studentId = Number(result[0].insertId);
   if (values.courses.length > 0) {
@@ -102,25 +112,95 @@ export async function isAllowedAdminEmail(email: string | null | undefined): Pro
   return found.length > 0;
 }
 
-export async function listAdminInvites() {
-  const db = await getDb(); if (!db) return [];
+export async function listAdminInvites(currentUserEmail?: string | null) {
+  const db = await getDb(); if (!db) return mergeAdminAccessEntries([], {
+    adminEmails: ENV.adminEmails,
+    ownerEmail: ENV.ownerEmail,
+    currentUserEmail,
+  });
   const rows = await db.select().from(adminInvites).orderBy(asc(adminInvites.createdAt));
-  return rows.map(row => ({
-    id: row.id,
-    email: row.email,
-    invitedBy: row.invitedBy,
-    createdAt: row.createdAt,
-    // Flagged so the panel can mark which entries the environment pins.
-    locked: ENV.adminEmails.includes(row.email),
-  }));
+  return mergeAdminAccessEntries(rows, {
+    adminEmails: ENV.adminEmails,
+    ownerEmail: ENV.ownerEmail,
+    currentUserEmail,
+  });
+}
+
+export type AdminAccessEntry = {
+  id: number;
+  email: string;
+  invitedBy: string | null;
+  createdAt: Date | null;
+  locked: boolean;
+  isOwner: boolean;
+};
+
+/**
+ * Combines invite rows with the environment allow-list and the current owner.
+ * The panel used to read only `admin_invites`, so the pinned owner saw the
+ * empty-state message even though they were signed into the panel. Showing all
+ * sources here does not grant or revoke any permission.
+ */
+export function mergeAdminAccessEntries(
+  rows: Array<{ id: number; email: string; invitedBy: string | null; createdAt: Date }>,
+  options: {
+    adminEmails: readonly string[];
+    ownerEmail?: string | null;
+    currentUserEmail?: string | null;
+  },
+): AdminAccessEntry[] {
+  const envEmails = new Set(
+    options.adminEmails.map(email => email.trim().toLowerCase()).filter(Boolean),
+  );
+  const ownerEmail = options.ownerEmail?.trim().toLowerCase() || "";
+  const currentEmail = options.currentUserEmail?.trim().toLowerCase() || "";
+  const isOwnerEmail = (email: string) =>
+    ownerEmail ? email === ownerEmail : envEmails.has(email);
+
+  const byEmail = new Map<string, AdminAccessEntry>();
+  for (const row of rows) {
+    const email = row.email.trim().toLowerCase();
+    if (!email) continue;
+    byEmail.set(email, {
+      id: row.id,
+      email,
+      invitedBy: row.invitedBy,
+      createdAt: row.createdAt,
+      locked: envEmails.has(email) || email === ownerEmail,
+      isOwner: isOwnerEmail(email),
+    });
+  }
+
+  const pinned = new Set<string>([...envEmails, ...(ownerEmail ? [ownerEmail] : [])]);
+  if (currentEmail) pinned.add(currentEmail);
+  let syntheticId = -1;
+  for (const email of pinned) {
+    if (byEmail.has(email)) continue;
+    byEmail.set(email, {
+      id: syntheticId--,
+      email,
+      invitedBy: null,
+      createdAt: null,
+      // The current account is allowed through the owner's openId even when
+      // no email allow-list entry exists; it is still a pinned owner entry.
+      locked: email === currentEmail || email === ownerEmail || envEmails.has(email),
+      isOwner: email === currentEmail || isOwnerEmail(email),
+    });
+  }
+
+  return Array.from(byEmail.values()).sort((left, right) => {
+    if (left.locked !== right.locked) return left.locked ? -1 : 1;
+    if (left.isOwner !== right.isOwner) return left.isOwner ? -1 : 1;
+    return left.email.localeCompare(right.email);
+  });
 }
 
 export async function addAdminInvite(email: string, invitedBy: string | null) {
   const db = await getDb();
-  if (!db) throw new Error("Database unavailable");
+  if (!db) throw new Error("تعذّر الاتصال بقاعدة البيانات. جرّب مرة أخرى.");
   const normalized = email.trim().toLowerCase();
   if (ENV.adminEmails.includes(normalized)) {
-    throw new Error("This email already has permanent access");
+    throw new Error("هذا البريد لديه صلاحية دائمة بالفعل");
   }
   await db
     .insert(adminInvites)
@@ -139,10 +219,10 @@ export async function addAdminInvite(email: string, invitedBy: string | null) {
 
 export async function removeAdminInvite(email: string) {
   const db = await getDb();
-  if (!db) throw new Error("Database unavailable");
+  if (!db) throw new Error("تعذّر الاتصال بقاعدة البيانات. جرّب مرة أخرى.");
   const normalized = email.trim().toLowerCase();
   if (ENV.adminEmails.includes(normalized)) {
-    throw new Error("This email is set in ADMIN_EMAILS and cannot be removed here");
+    throw new Error("هذا البريد مضاف كمالك أساسي ولا يمكن حذفه من هنا");
   }
   await db.delete(adminInvites).where(eq(adminInvites.email, normalized));
   // Drop the role on the existing account too, otherwise the invite would still
@@ -251,20 +331,20 @@ export async function createInstructorAccount(values: {
   title?: string | null;
 }) {
   const db = await getDb();
-  if (!db) throw new Error("Database unavailable");
+  if (!db) throw new Error("تعذّر الاتصال بقاعدة البيانات. جرّب مرة أخرى.");
   const email = values.email.trim().toLowerCase();
   const name = values.name.trim();
 
   // The address must not already log in as someone else — silently taking that
   // person's account would hand the admin another person's dashboard.
   if (await getCredentialByEmail(email)) {
-    throw new Error("This email already has an account. Choose a different email.");
+    throw new Error("هذا البريد مسجّل بحساب بالفعل. اختر بريدًا آخر.");
   }
   if (await getInstructorByEmail(email)) {
-    throw new Error("This instructor already exists");
+    throw new Error("هذا المدرّب موجود بالفعل");
   }
   if (await getUserByOpenId(openIdForEmail(email))) {
-    throw new Error("This email is already linked to an account. Choose a different email.");
+    throw new Error("هذا البريد مرتبط بحساب بالفعل. اختر بريدًا آخر.");
   }
 
   const openId = openIdForEmail(email);
@@ -284,7 +364,7 @@ export async function createInstructorAccount(values: {
     { allowAdminPromotion: false },
   );
   const account = await getUserByOpenId(openId);
-  if (!account) throw new Error("Instructor account could not be created");
+  if (!account) throw new Error("تعذّر إنشاء حساب المدرّب");
   const result = await db.insert(instructors).values({
     userId: account.id,
     name: name || email.split("@")[0],
@@ -312,24 +392,24 @@ export async function updateInstructorById(
   },
 ) {
   const db = await getDb();
-  if (!db) throw new Error("Database unavailable");
+  if (!db) throw new Error("تعذّر الاتصال بقاعدة البيانات. جرّب مرة أخرى.");
   const rows = await db.select().from(instructors).where(eq(instructors.id, id)).limit(1);
   const instructor = rows[0];
-  if (!instructor) throw new Error("Instructor not found");
+  if (!instructor) throw new Error("المدرّب غير موجود");
 
   const nextEmail = values.email?.trim() ? values.email.trim().toLowerCase() : instructor.email;
   const emailChanged = nextEmail !== instructor.email;
 
   if (emailChanged) {
     if (await getInstructorByEmail(nextEmail)) {
-      throw new Error("Another instructor already uses that email");
+      throw new Error("يوجد مدرّب آخر يستخدم هذا البريد");
     }
     if (await getCredentialByEmail(nextEmail)) {
-      throw new Error("That email already has an account. Choose a different email.");
+      throw new Error("هذا البريد مسجّل بحساب بالفعل. اختر بريدًا آخر.");
     }
     const linked = await getUserByOpenId(openIdForEmail(nextEmail));
     if (linked && linked.id !== instructor.userId) {
-      throw new Error("That email is already linked to another account. Choose a different email.");
+      throw new Error("هذا البريد مرتبط بحساب آخر بالفعل. اختر بريدًا آخر.");
     }
   }
 
@@ -375,7 +455,7 @@ export async function updateInstructorById(
  */
 export async function deleteInstructorById(id: number) {
   const db = await getDb();
-  if (!db) throw new Error("Database unavailable");
+  if (!db) throw new Error("تعذّر الاتصال بقاعدة البيانات. جرّب مرة أخرى.");
   const rows = await db.select().from(instructors).where(eq(instructors.id, id)).limit(1);
   const instructor = rows[0];
   if (!instructor) return { success: true };
@@ -438,7 +518,7 @@ export async function listInstructorGroups(instructorId: number) {
     .select({ student: students, course: studentCourses.course })
     .from(students)
     .leftJoin(studentCourses, eq(students.id, studentCourses.studentId))
-    .where(inArray(students.groupId, groupIds));
+    .where(and(inArray(students.groupId, groupIds), isNull(students.archivedAt)));
   // Join per course duplicates student rows, so one student is counted once by
   // id while their courses accumulate into the group's course set.
   const studentIdsByGroup = new Map<number, Set<number>>();
@@ -496,7 +576,7 @@ export async function getGroupDetailForInstructor(instructorId: number, groupId:
     .select({ student: students, course: studentCourses.course })
     .from(students)
     .leftJoin(studentCourses, eq(students.id, studentCourses.studentId))
-    .where(and(eq(students.groupId, groupId), eq(students.status, "active")))
+    .where(and(eq(students.groupId, groupId), eq(students.status, "active"), isNull(students.archivedAt)))
     .orderBy(asc(students.name));
 
   // One-off changes matter to the instructor too: a cancelled week should not
@@ -586,7 +666,7 @@ export async function upsertEvaluation(values: {
   recordedBy: number | null;
 }) {
   const db = await getDb();
-  if (!db) throw new Error("Database unavailable");
+  if (!db) throw new Error("تعذّر الاتصال بقاعدة البيانات. جرّب مرة أخرى.");
   await db
     .insert(studentEvaluations)
     .values({ ...values, updatedAt: new Date() })
@@ -659,7 +739,7 @@ export async function upsertAccessRequest(values: {
   name?: string | null;
 }) {
   const db = await getDb();
-  if (!db) throw new Error("Database unavailable");
+  if (!db) throw new Error("تعذّر الاتصال بقاعدة البيانات. جرّب مرة أخرى.");
   const normalized = values.email.trim().toLowerCase();
   await db
     .insert(accessRequests)
@@ -711,7 +791,7 @@ export async function createPendingAccount(values: {
   password: string;
 }) {
   const db = await getDb();
-  if (!db) throw new Error("Database unavailable");
+  if (!db) throw new Error("تعذّر الاتصال بقاعدة البيانات. جرّب مرة أخرى.");
   const email = values.email.trim().toLowerCase();
   const { hash, salt } = hashPassword(values.password);
   await upsertCredential({ email, passwordHash: hash, salt });
@@ -749,7 +829,7 @@ export async function upsertUser(
   user: InsertUser,
   options: { allowAdminPromotion?: boolean } = {},
 ): Promise<void> {
-  if (!user.openId) throw new Error("User openId is required for upsert");
+  if (!user.openId) throw new Error("معرّف المستخدم مطلوب");
   const db = await getDb();
   if (!db) return;
   const values: InsertUser = { openId: user.openId };
@@ -776,7 +856,7 @@ export async function upsertUser(
 export async function ensureAdminByEmail(email: string, name?: string | null) {
   const normalizedEmail = email.trim().toLowerCase();
   const db = await getDb();
-  if (!db) throw new Error("Database unavailable");
+  if (!db) throw new Error("تعذّر الاتصال بقاعدة البيانات. جرّب مرة أخرى.");
   const existing = await db.select().from(users).where(eq(users.email, email)).limit(1);
   // Also try case-insensitive match
   const found = existing[0] ?? (await db.select().from(users).where(eq(users.email, normalizedEmail)).limit(1))[0];
@@ -853,7 +933,7 @@ export async function upsertCredential(values: {
   salt: string;
 }) {
   const db = await getDb();
-  if (!db) throw new Error("Database unavailable");
+  if (!db) throw new Error("تعذّر الاتصال بقاعدة البيانات. جرّب مرة أخرى.");
   const normalized = values.email.trim().toLowerCase();
   // `updatedAt` is ON UPDATE CURRENT_TIMESTAMP with no DEFAULT (same shape as
   // the other tables here), so it has to be supplied explicitly on insert.
@@ -867,7 +947,19 @@ export async function upsertCredential(values: {
 
 export async function listStudents() {
   const db = await getDb(); if (!db) return [];
-  const rows = await db.select({ student: students, group: groups, course: studentCourses.course }).from(students).leftJoin(groups, eq(students.groupId, groups.id)).leftJoin(studentCourses, eq(students.id, studentCourses.studentId));
+  const rows = await db.select({ student: students, group: groups, course: studentCourses.course }).from(students).leftJoin(groups, eq(students.groupId, groups.id)).leftJoin(studentCourses, eq(students.id, studentCourses.studentId)).where(isNull(students.archivedAt));
+  const byId = new Map<number, any>();
+  for (const row of rows) {
+    const existing = byId.get(row.student.id) ?? { ...row.student, group: row.group, courses: [] as CourseName[] };
+    if (row.course) existing.courses.push(row.course);
+    byId.set(row.student.id, existing);
+  }
+  return Array.from(byId.values());
+}
+
+export async function listArchivedStudents() {
+  const db = await getDb(); if (!db) return [];
+  const rows = await db.select({ student: students, group: groups, course: studentCourses.course }).from(students).leftJoin(groups, eq(students.groupId, groups.id)).leftJoin(studentCourses, eq(students.id, studentCourses.studentId)).where(isNotNull(students.archivedAt));
   const byId = new Map<number, any>();
   for (const row of rows) {
     const existing = byId.get(row.student.id) ?? { ...row.student, group: row.group, courses: [] as CourseName[] };
@@ -903,7 +995,7 @@ export async function listGroupSessions() {
     );
   return rows.map(row => ({
     ...row.session,
-    groupName: row.group?.name ?? "Unknown group",
+    groupName: row.group?.name ?? "مجموعة غير معروفة",
     groupLevel: row.group?.level ?? null,
     instructorId: row.session.instructorId,
     instructorName: row.instructor?.name ?? null,
@@ -914,7 +1006,7 @@ export async function insertGroupSession(
   values: typeof groupSessions.$inferInsert,
 ) {
   const db = await getDb();
-  if (!db) throw new Error("Database unavailable");
+  if (!db) throw new Error("تعذّر الاتصال بقاعدة البيانات. جرّب مرة أخرى.");
   const result = await db.insert(groupSessions).values(values);
   return Number(result[0].insertId);
 }
@@ -924,14 +1016,14 @@ export async function updateGroupSession(
   values: Partial<typeof groupSessions.$inferInsert>,
 ) {
   const db = await getDb();
-  if (!db) throw new Error("Database unavailable");
+  if (!db) throw new Error("تعذّر الاتصال بقاعدة البيانات. جرّب مرة أخرى.");
   await db.update(groupSessions).set(values).where(eq(groupSessions.id, id));
 }
 
 /** Drops the series and every one-off exception that hung off it. */
 export async function deleteGroupSession(id: number) {
   const db = await getDb();
-  if (!db) throw new Error("Database unavailable");
+  if (!db) throw new Error("تعذّر الاتصال بقاعدة البيانات. جرّب مرة أخرى.");
   await db.transaction(async tx => {
     // Evaluations and assignment links are children of the session; delete or
     // detach them before the session row disappears.
@@ -945,7 +1037,7 @@ export async function deleteGroupSession(id: number) {
 /** Every session belonging to a group — used when the group itself goes away. */
 export async function deleteSessionsForGroup(groupId: number) {
   const db = await getDb();
-  if (!db) throw new Error("Database unavailable");
+  if (!db) throw new Error("تعذّر الاتصال بقاعدة البيانات. جرّب مرة أخرى.");
   const owned = await db
     .select({ id: groupSessions.id })
     .from(groupSessions)
@@ -982,7 +1074,7 @@ export async function insertSessionException(
   values: typeof sessionExceptions.$inferInsert,
 ) {
   const db = await getDb();
-  if (!db) throw new Error("Database unavailable");
+  if (!db) throw new Error("تعذّر الاتصال بقاعدة البيانات. جرّب مرة أخرى.");
   await db
     .delete(sessionExceptions)
     .where(
@@ -997,7 +1089,7 @@ export async function insertSessionException(
 
 export async function deleteSessionException(id: number) {
   const db = await getDb();
-  if (!db) throw new Error("Database unavailable");
+  if (!db) throw new Error("تعذّر الاتصال بقاعدة البيانات. جرّب مرة أخرى.");
   await db.delete(sessionExceptions).where(eq(sessionExceptions.id, id));
 }
 
@@ -1016,18 +1108,18 @@ export async function getAchievement(id: number) {
 }
 
 export async function insertAchievement(values: typeof achievements.$inferInsert) {
-  const db = await getDb(); if (!db) throw new Error("Database unavailable");
+  const db = await getDb(); if (!db) throw new Error("تعذّر الاتصال بقاعدة البيانات. جرّب مرة أخرى.");
   const result = await db.insert(achievements).values(values);
   return Number(result[0].insertId);
 }
 
 export async function updateAchievement(id: number, values: Partial<typeof achievements.$inferInsert>) {
-  const db = await getDb(); if (!db) throw new Error("Database unavailable");
+  const db = await getDb(); if (!db) throw new Error("تعذّر الاتصال بقاعدة البيانات. جرّب مرة أخرى.");
   await db.update(achievements).set(values).where(eq(achievements.id, id));
 }
 
 export async function deleteAchievement(id: number) {
-  const db = await getDb(); if (!db) throw new Error("Database unavailable");
+  const db = await getDb(); if (!db) throw new Error("تعذّر الاتصال بقاعدة البيانات. جرّب مرة أخرى.");
   await db.delete(achievements).where(eq(achievements.id, id));
 }
 
@@ -1050,25 +1142,25 @@ export async function getActiveAnnouncement() {
 }
 
 export async function insertAnnouncement(values: typeof announcements.$inferInsert) {
-  const db = await getDb(); if (!db) throw new Error("Database unavailable");
+  const db = await getDb(); if (!db) throw new Error("تعذّر الاتصال بقاعدة البيانات. جرّب مرة أخرى.");
   const result = await db.insert(announcements).values(values);
   return Number(result[0].insertId);
 }
 
 export async function updateAnnouncement(id: number, values: Partial<typeof announcements.$inferInsert>) {
-  const db = await getDb(); if (!db) throw new Error("Database unavailable");
+  const db = await getDb(); if (!db) throw new Error("تعذّر الاتصال بقاعدة البيانات. جرّب مرة أخرى.");
   await db.update(announcements).set(values).where(eq(announcements.id, id));
 }
 
 /** Turning one on turns every other off — the site only ever shows one popup. */
 export async function setOnlyAnnouncementEnabled(id: number, enabled: boolean) {
-  const db = await getDb(); if (!db) throw new Error("Database unavailable");
+  const db = await getDb(); if (!db) throw new Error("تعذّر الاتصال بقاعدة البيانات. جرّب مرة أخرى.");
   if (enabled) await db.update(announcements).set({ enabled: false }).where(ne(announcements.id, id));
   await db.update(announcements).set({ enabled }).where(eq(announcements.id, id));
 }
 
 export async function deleteAnnouncement(id: number) {
-  const db = await getDb(); if (!db) throw new Error("Database unavailable");
+  const db = await getDb(); if (!db) throw new Error("تعذّر الاتصال بقاعدة البيانات. جرّب مرة أخرى.");
   await db.delete(announcements).where(eq(announcements.id, id));
 }
 
@@ -1080,7 +1172,7 @@ export async function createAccessCode() {
     const found = await db.select({ id: students.id }).from(students).where(eq(students.accessCode, accessCode)).limit(1);
     if (!found.length) return accessCode;
   }
-  throw new Error("Unable to generate a unique access code");
+  throw new Error("تعذّر إنشاء كود دخول فريد");
 }
 
 export async function getStudentByCode(accessCode: string) {
@@ -1090,9 +1182,24 @@ export async function getStudentByCode(accessCode: string) {
     .from(students)
     .leftJoin(groups, eq(students.groupId, groups.id))
     .leftJoin(studentCourses, eq(students.id, studentCourses.studentId))
-    .where(and(eq(students.accessCode, normalizedCode), eq(students.status, "active")));
+    .where(and(eq(students.accessCode, normalizedCode), eq(students.status, "active"), isNull(students.archivedAt)));
   if (!result.length) return null;
-  return { ...result[0].student, group: result[0].group, courses: result.map(row => row.course).filter(Boolean) as CourseName[] };
+  return { ...publicStudentFields(result[0].student), group: result[0].group, courses: result.map(row => row.course).filter(Boolean) as CourseName[] };
+}
+
+/** Reminder amounts/dates are admin-only; portal/instructor payloads omit them. */
+function publicStudentFields<T extends {
+  nextPaymentDate?: string | null;
+  nextPaymentAmountMinor?: number | null;
+  nextPaymentNote?: string | null;
+}>(student: T): Omit<T, "nextPaymentDate" | "nextPaymentAmountMinor" | "nextPaymentNote"> {
+  const {
+    nextPaymentDate: _nextPaymentDate,
+    nextPaymentAmountMinor: _nextPaymentAmountMinor,
+    nextPaymentNote: _nextPaymentNote,
+    ...rest
+  } = student;
+  return rest;
 }
 
 /**
@@ -1109,15 +1216,96 @@ export async function getStudentById(id: number, options: { activeOnly?: boolean
     .leftJoin(studentCourses, eq(students.id, studentCourses.studentId))
     .where(
       options.activeOnly
-        ? and(eq(students.id, id), eq(students.status, "active"))
+        ? and(eq(students.id, id), eq(students.status, "active"), isNull(students.archivedAt))
         : eq(students.id, id),
     );
   if (!result.length) return null;
   return {
-    ...result[0].student,
+    ...publicStudentFields(result[0].student),
     group: result[0].group,
     courses: result.map(row => row.course).filter(Boolean) as CourseName[],
   };
+}
+
+/**
+ * Active, non-archived students that carry a next payment date. The pure
+ * reminder helper does the 3-day/overdue bucketing and ordering.
+ */
+export async function listPaymentReminderCandidates() {
+  const db = await getDb(); if (!db) return [];
+  const rows = await db
+    .select({ student: students, group: groups, course: studentCourses.course })
+    .from(students)
+    .leftJoin(groups, eq(students.groupId, groups.id))
+    .leftJoin(studentCourses, eq(students.id, studentCourses.studentId))
+    .where(
+      and(
+        eq(students.status, "active"),
+        isNull(students.archivedAt),
+        isNotNull(students.nextPaymentDate),
+      ),
+    );
+  const byId = new Map<number, {
+    id: number;
+    name: string;
+    status: "active" | "paused";
+    archivedAt: Date | null;
+    groupName: string | null;
+    courses: CourseName[];
+    nextPaymentDate: string | null;
+    nextPaymentAmountMinor: number | null;
+    nextPaymentNote: string | null;
+  }>();
+  for (const row of rows) {
+    const existing = byId.get(row.student.id) ?? {
+      id: row.student.id,
+      name: row.student.name,
+      status: row.student.status,
+      archivedAt: row.student.archivedAt,
+      groupName: row.group?.name ?? null,
+      courses: [] as CourseName[],
+      nextPaymentDate: row.student.nextPaymentDate,
+      nextPaymentAmountMinor: row.student.nextPaymentAmountMinor,
+      nextPaymentNote: row.student.nextPaymentNote,
+    };
+    if (row.course) existing.courses.push(row.course);
+    byId.set(row.student.id, existing);
+  }
+  return Array.from(byId.values());
+}
+
+/**
+ * Moves a reminder forward to the next payment date, or clears it entirely
+ * when `nextPaymentDate` is null. Only active, non-archived students qualify.
+ */
+export async function resolveStudentPaymentReminder(
+  studentId: number,
+  nextPaymentDate: string | null,
+): Promise<boolean> {
+  const db = await getDb();
+  if (!db) throw new Error("تعذّر الاتصال بقاعدة البيانات. جرّب مرة أخرى.");
+  const rows = await db
+    .select({ id: students.id, status: students.status, archivedAt: students.archivedAt })
+    .from(students)
+    .where(eq(students.id, studentId))
+    .limit(1);
+  const current = rows[0];
+  if (!current || current.status !== "active" || current.archivedAt) return false;
+  const now = new Date();
+  await db
+    .update(students)
+    .set(
+      nextPaymentDate
+        ? { nextPaymentDate, updatedAt: now }
+        : {
+            nextPaymentDate: null,
+            nextPaymentAmountMinor: null,
+            nextPaymentNote: null,
+            updatedAt: now,
+          },
+    )
+    .where(eq(students.id, studentId));
+  return true;
 }
 
 
@@ -1152,7 +1340,7 @@ export async function listCurricula() {
 /** Upserts every lesson for a curriculum from an array of lesson shapes. */
 export async function upsertCurriculumLessons(curriculumId: number, lessons: { lessonId: string; number: number; month: number; phase: number; kind: string; title: string; subtitle?: string | null }[]) {
   const db = await getDb();
-  if (!db) throw new Error("Database unavailable");
+  if (!db) throw new Error("تعذّر الاتصال بقاعدة البيانات. جرّب مرة أخرى.");
   const existingIds = await db.select({ lessonId: curriculumLessons.lessonId }).from(curriculumLessons).where(eq(curriculumLessons.curriculumId, curriculumId));
   const keep = new Set(lessons.map(l => l.lessonId));
   for (const row of existingIds) {
@@ -1185,10 +1373,12 @@ export async function seedCurriculaFromStatic() {
   const { allPythonLessons } = await import("../client/src/data/pythonCurriculum");
   const { allScratchLessons } = await import("../client/src/data/scratchCurriculum");
   const { allWebLessons } = await import("../client/src/data/webCurriculum");
+  const { allGrade10Lessons } = await import("../client/src/data/grade10Curriculum");
   const COURSE_MAP: Record<string, { course: string; displayName: string; lessons: { lessonId: string; number: number; month: number; phase: number; kind: string; title: string; subtitle?: string | null }[] }> = {
     Python: { course: "Python", displayName: "Python Programming", lessons: allPythonLessons.map(l => ({ lessonId: l.id, number: l.number, month: l.month, phase: l.phase, kind: l.kind, title: l.title, subtitle: l.subtitle ?? null })) },
     Scratch: { course: "Scratch", displayName: "Scratch Blocks", lessons: allScratchLessons.map(l => ({ lessonId: l.id, number: l.number, month: l.month, phase: l.phase, kind: l.kind, title: l.title, subtitle: l.subtitle ?? null })) },
     Web: { course: "Web", displayName: "Web Development", lessons: allWebLessons.map(l => ({ lessonId: l.id, number: l.number, month: l.month, phase: l.phase, kind: l.kind, title: l.title, subtitle: l.subtitle ?? null })) },
+    Grade10: { course: "Grade10", displayName: "أولى بكالوريا — البرمجة والذكاء الاصطناعي", lessons: allGrade10Lessons.map(l => ({ lessonId: l.id, number: l.number, month: l.month, phase: l.phase, kind: l.kind, title: l.title, subtitle: l.subtitle ?? null })) },
   };
   for (const { course, displayName, lessons } of Object.values(COURSE_MAP)) {
     let curriculum = await db.select({ id: curriculumCurricula.id }).from(curriculumCurricula).where(eq(curriculumCurricula.course, course as any)).limit(1);
@@ -1247,7 +1437,7 @@ export async function getStudentProgressMap(studentId: number): Promise<Map<stri
  */
 export async function setProgressStatus(values: { studentId: number; curriculumId: number; lessonId: string; status: "not_started" | "in_progress" | "completed"; instructorNote?: string | null }) {
   const db = await getDb();
-  if (!db) throw new Error("Database unavailable");
+  if (!db) throw new Error("تعذّر الاتصال بقاعدة البيانات. جرّب مرة أخرى.");
   const completedAt = values.status === "completed" ? new Date() : null;
   await db
     .insert(studentProgress)
@@ -1477,7 +1667,7 @@ export async function updateCourseOffering(
   status: CourseOfferingStatus,
 ): Promise<void> {
   const db = await getDb();
-  if (!db) throw new Error("Database unavailable");
+  if (!db) throw new Error("تعذّر الاتصال بقاعدة البيانات. جرّب مرة أخرى.");
   await db
     .insert(courseOfferings)
     .values({ course, status, updatedAt: new Date() })
@@ -1493,7 +1683,7 @@ export async function upsertWaitingListRequest(values: {
   note?: string | null;
 }): Promise<{ id: number; duplicate: boolean }> {
   const db = await getDb();
-  if (!db) throw new Error("Database unavailable");
+  if (!db) throw new Error("تعذّر الاتصال بقاعدة البيانات. جرّب مرة أخرى.");
   const existing = await db
     .select({ id: courseWaitingList.id })
     .from(courseWaitingList)
@@ -1537,7 +1727,7 @@ export async function updateWaitingListStatus(
   status: "pending" | "contacted" | "enrolled",
 ): Promise<void> {
   const db = await getDb();
-  if (!db) throw new Error("Database unavailable");
+  if (!db) throw new Error("تعذّر الاتصال بقاعدة البيانات. جرّب مرة أخرى.");
   await db.update(courseWaitingList).set({ status, updatedAt: new Date() }).where(eq(courseWaitingList.id, id));
 }
 
@@ -1550,7 +1740,7 @@ export async function getWaitingListRequest(id: number) {
 
 export async function deleteWaitingListRequest(id: number): Promise<void> {
   const db = await getDb();
-  if (!db) throw new Error("Database unavailable");
+  if (!db) throw new Error("تعذّر الاتصال بقاعدة البيانات. جرّب مرة أخرى.");
   await db.delete(courseWaitingList).where(eq(courseWaitingList.id, id));
 }
 
@@ -1595,7 +1785,7 @@ export async function upsertRegistrationRequest(values: {
   notes?: string | null;
 }): Promise<{ request: RegistrationRequest; duplicate: boolean }> {
   const db = await getDb();
-  if (!db) throw new Error("Database unavailable");
+  if (!db) throw new Error("تعذّر الاتصال بقاعدة البيانات. جرّب مرة أخرى.");
   const requestKey = registrationRequestKey(values);
   const existing = await db
     .select()
@@ -1642,7 +1832,7 @@ export async function upsertRegistrationRequest(values: {
     .from(registrationRequests)
     .where(eq(registrationRequests.requestKey, requestKey))
     .limit(1);
-  if (!row[0]) throw new Error("The registration request could not be saved");
+  if (!row[0]) throw new Error("تعذّر حفظ طلب التسجيل");
   return { request: row[0], duplicate: existing.length > 0 };
 }
 
@@ -1672,7 +1862,7 @@ export async function updateRegistrationStatus(
   reviewedBy: number | null,
 ): Promise<void> {
   const db = await getDb();
-  if (!db) throw new Error("Database unavailable");
+  if (!db) throw new Error("تعذّر الاتصال بقاعدة البيانات. جرّب مرة أخرى.");
   await db
     .update(registrationRequests)
     .set({
@@ -1693,14 +1883,14 @@ export async function approveRegistrationRequest(
   reviewedBy: number | null,
 ): Promise<{ studentId: number; accessCode: string }> {
   const db = await getDb();
-  if (!db) throw new Error("Database unavailable");
+  if (!db) throw new Error("تعذّر الاتصال بقاعدة البيانات. جرّب مرة أخرى.");
   const rows = await db
     .select()
     .from(registrationRequests)
     .where(eq(registrationRequests.id, id))
     .limit(1);
   const request = rows[0];
-  if (!request) throw new Error("That registration request no longer exists");
+  if (!request) throw new Error("طلب التسجيل لم يعد موجودًا");
   if (request.studentId) {
     const existing = await db
       .select({ id: students.id, accessCode: students.accessCode })
@@ -1710,7 +1900,7 @@ export async function approveRegistrationRequest(
     if (existing[0]) return { studentId: existing[0].id, accessCode: existing[0].accessCode };
   }
   if (request.status === "approved") {
-    throw new Error("This request was already approved");
+    throw new Error("تم اعتماد هذا الطلب بالفعل");
   }
 
   const accessCode = await createAccessCode();
@@ -1745,7 +1935,7 @@ export async function approveRegistrationRequest(
 /** Resolves (and lazily creates) the curriculum row for a course. */
 export async function ensureCurriculumForCourse(course: CourseName): Promise<number> {
   const db = await getDb();
-  if (!db) throw new Error("Database unavailable");
+  if (!db) throw new Error("تعذّر الاتصال بقاعدة البيانات. جرّب مرة أخرى.");
   const existing = await db
     .select({ id: curriculumCurricula.id })
     .from(curriculumCurricula)
@@ -1763,7 +1953,7 @@ export async function ensureCurriculumForCourse(course: CourseName): Promise<num
     .from(curriculumCurricula)
     .where(eq(curriculumCurricula.course, course))
     .limit(1);
-  if (!row[0]) throw new Error("The course curriculum could not be created");
+  if (!row[0]) throw new Error("تعذّر إنشاء منهج الكورس");
   return row[0].id;
 }
 
@@ -1791,7 +1981,7 @@ export async function recordQuizAttempt(values: {
   answers: number[];
 }): Promise<void> {
   const db = await getDb();
-  if (!db) throw new Error("Database unavailable");
+  if (!db) throw new Error("تعذّر الاتصال بقاعدة البيانات. جرّب مرة أخرى.");
   await db.insert(quizAttempts).values({
     studentId: values.studentId,
     course: values.course,
@@ -1823,28 +2013,83 @@ export async function getStudentLearningRecord(studentId: number) {
 
 // -- Assignments and submissions ---------------------------------------------
 
+export type AssignmentSubmissionType = "python_code" | "text" | "file";
+export type AssignmentStatus = "draft" | "published";
+export type AssignmentTargetMode = "group" | "students";
+
+export function parseTargetStudentIds(value: string | number[] | null | undefined): number[] {
+  if (Array.isArray(value)) return value.filter(id => Number.isInteger(id) && id > 0);
+  if (!value) return [];
+  try {
+    const parsed = JSON.parse(value) as unknown;
+    return Array.isArray(parsed)
+      ? parsed.map(Number).filter(id => Number.isInteger(id) && id > 0)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+export function assignmentTargetsStudent(
+  assignment: Pick<Assignment, "targetMode" | "targetStudentIds">,
+  studentId: number,
+): boolean {
+  if (assignment.targetMode !== "students") return true;
+  return parseTargetStudentIds(assignment.targetStudentIds).includes(studentId);
+}
+
+function serializeTargetStudentIds(
+  value: number[] | string | null | undefined,
+): string | null {
+  if (value == null) return null;
+  if (typeof value === "string") return value;
+  return JSON.stringify(parseTargetStudentIds(value));
+}
+
 export async function createAssignment(values: {
   groupId: number;
   course: CourseName;
   sessionId?: number | null;
   title: string;
   instructions: string;
+  submissionType?: AssignmentSubmissionType;
+  status?: AssignmentStatus;
+  publishedAt?: Date | null;
+  notifyParent?: boolean;
+  targetMode?: AssignmentTargetMode;
+  targetStudentIds?: number[] | string | null;
+  sourceLessonId?: string | null;
   dueAt?: Date | null;
-  maxGrade: number;
+  maxGrade?: number;
   createdBy: number | null;
 }): Promise<number> {
   const db = await getDb();
-  if (!db) throw new Error("Database unavailable");
+  if (!db) throw new Error("تعذّر الاتصال بقاعدة البيانات. جرّب مرة أخرى.");
+  const now = new Date();
+  const status = values.status ?? "published";
   const result = await db.insert(assignments).values({
     groupId: values.groupId,
     course: values.course,
     sessionId: values.sessionId ?? null,
     title: values.title.trim(),
     instructions: values.instructions.trim(),
+    submissionType: values.submissionType ?? "text",
+    status,
+    publishedAt:
+      values.publishedAt !== undefined
+        ? values.publishedAt
+        : status === "published"
+          ? now
+          : null,
+    notifyParent: values.notifyParent ?? false,
+    targetMode: values.targetMode ?? "group",
+    targetStudentIds: serializeTargetStudentIds(values.targetStudentIds),
+    sourceLessonId: values.sourceLessonId ?? null,
     dueAt: values.dueAt ?? null,
-    maxGrade: values.maxGrade,
+    maxGrade: values.maxGrade ?? 10,
     createdBy: values.createdBy,
-    updatedAt: new Date(),
+    createdAt: now,
+    updatedAt: now,
   });
   return Number(result[0].insertId);
 }
@@ -1861,14 +2106,24 @@ export async function updateAssignment(
   values: Partial<{
     title: string;
     instructions: string;
+    submissionType: AssignmentSubmissionType;
+    status: AssignmentStatus;
+    publishedAt: Date | null;
+    notifyParent: boolean;
+    targetMode: AssignmentTargetMode;
+    targetStudentIds: number[] | string | null;
     dueAt: Date | null;
     maxGrade: number;
     active: boolean;
   }>,
 ): Promise<void> {
   const db = await getDb();
-  if (!db) throw new Error("Database unavailable");
-  await db.update(assignments).set({ ...values, updatedAt: new Date() }).where(eq(assignments.id, id));
+  if (!db) throw new Error("تعذّر الاتصال بقاعدة البيانات. جرّب مرة أخرى.");
+  const patch: Record<string, unknown> = { ...values, updatedAt: new Date() };
+  if ("targetStudentIds" in values) {
+    patch.targetStudentIds = serializeTargetStudentIds(values.targetStudentIds);
+  }
+  await db.update(assignments).set(patch).where(eq(assignments.id, id));
 }
 
 export async function listAssignmentsForGroup(groupId: number) {
@@ -1889,8 +2144,10 @@ export async function listGroupSubmissions(groupId: number) {
       submission: assignmentSubmissions,
       assignment: assignments,
       studentName: students.name,
+      studentEmail: students.email,
       fileId: assignmentFiles.id,
       fileName: assignmentFiles.originalName,
+      fileMimeType: assignmentFiles.mimeType,
     })
     .from(assignmentSubmissions)
     .innerJoin(assignments, eq(assignments.id, assignmentSubmissions.assignmentId))
@@ -1929,6 +2186,65 @@ export async function getAssignmentFile(fileId: number) {
   return rows[0];
 }
 
+export async function addAssignmentAttachment(values: {
+  assignmentId: number;
+  kind: "image" | "file";
+  originalName: string;
+  mimeType: string;
+  size: number;
+  dataBase64: string;
+}): Promise<number> {
+  const db = await getDb();
+  if (!db) throw new Error("تعذّر الاتصال بقاعدة البيانات. جرّب مرة أخرى.");
+  const result = await db.insert(assignmentAttachments).values({
+    assignmentId: values.assignmentId,
+    kind: values.kind,
+    originalName: values.originalName,
+    mimeType: values.mimeType,
+    size: values.size,
+    dataBase64: values.dataBase64,
+  });
+  return Number(result[0].insertId);
+}
+
+export async function listAssignmentAttachmentsForGroup(groupId: number) {
+  const db = await getDb();
+  if (!db) return [];
+  const assignmentRows = await db
+    .select({ id: assignments.id })
+    .from(assignments)
+    .where(eq(assignments.groupId, groupId));
+  const ids = assignmentRows.map(row => row.id);
+  if (!ids.length) return [];
+  return db
+    .select({
+      id: assignmentAttachments.id,
+      assignmentId: assignmentAttachments.assignmentId,
+      kind: assignmentAttachments.kind,
+      originalName: assignmentAttachments.originalName,
+      mimeType: assignmentAttachments.mimeType,
+      size: assignmentAttachments.size,
+      createdAt: assignmentAttachments.createdAt,
+    })
+    .from(assignmentAttachments)
+    .where(inArray(assignmentAttachments.assignmentId, ids));
+}
+
+export async function getAssignmentAttachment(attachmentId: number) {
+  const db = await getDb();
+  if (!db) return undefined;
+  const rows = await db
+    .select({
+      attachment: assignmentAttachments,
+      assignment: assignments,
+    })
+    .from(assignmentAttachments)
+    .innerJoin(assignments, eq(assignments.id, assignmentAttachments.assignmentId))
+    .where(eq(assignmentAttachments.id, attachmentId))
+    .limit(1);
+  return rows[0];
+}
+
 export async function listAssignmentsForStudent(student: {
   id: number;
   groupId: number | null;
@@ -1936,26 +2252,84 @@ export async function listAssignmentsForStudent(student: {
 }) {
   const db = await getDb();
   if (!db || student.groupId == null || student.courses.length === 0) return [];
-  const rows = await db
-    .select({ assignment: assignments, submission: assignmentSubmissions, fileId: assignmentFiles.id, fileName: assignmentFiles.originalName })
+  const assignmentRows = await db
+    .select()
     .from(assignments)
-    .leftJoin(
-      assignmentSubmissions,
-      and(
-        eq(assignmentSubmissions.assignmentId, assignments.id),
-        eq(assignmentSubmissions.studentId, student.id),
-      ),
-    )
-    .leftJoin(assignmentFiles, eq(assignmentFiles.submissionId, assignmentSubmissions.id))
     .where(
       and(
         eq(assignments.groupId, student.groupId),
         eq(assignments.active, true),
+        eq(assignments.status, "published"),
         inArray(assignments.course, student.courses),
       ),
     )
     .orderBy(asc(assignments.dueAt), desc(assignments.createdAt));
-  return rows;
+  const visible = assignmentRows.filter(row =>
+    assignmentTargetsStudent(row, student.id),
+  );
+  if (!visible.length) return [];
+  const ids = visible.map(row => row.id);
+  const [submissionRows, attachmentRows] = await Promise.all([
+    db
+      .select({
+        submission: assignmentSubmissions,
+        fileId: assignmentFiles.id,
+        fileName: assignmentFiles.originalName,
+        fileMimeType: assignmentFiles.mimeType,
+      })
+      .from(assignmentSubmissions)
+      .leftJoin(
+        assignmentFiles,
+        eq(assignmentFiles.submissionId, assignmentSubmissions.id),
+      )
+      .where(
+        and(
+          eq(assignmentSubmissions.studentId, student.id),
+          inArray(assignmentSubmissions.assignmentId, ids),
+        ),
+      ),
+    db
+      .select({
+        id: assignmentAttachments.id,
+        assignmentId: assignmentAttachments.assignmentId,
+        kind: assignmentAttachments.kind,
+        originalName: assignmentAttachments.originalName,
+        mimeType: assignmentAttachments.mimeType,
+        size: assignmentAttachments.size,
+      })
+      .from(assignmentAttachments)
+      .where(inArray(assignmentAttachments.assignmentId, ids)),
+  ]);
+  const submissionByAssignment = new Map(
+    submissionRows.map(row => [row.submission.assignmentId, row]),
+  );
+  const attachmentsByAssignment = new Map<
+    number,
+    {
+      id: number;
+      assignmentId: number;
+      kind: "image" | "file";
+      originalName: string;
+      mimeType: string;
+      size: number;
+    }[]
+  >();
+  for (const attachment of attachmentRows) {
+    const list = attachmentsByAssignment.get(attachment.assignmentId) ?? [];
+    list.push(attachment);
+    attachmentsByAssignment.set(attachment.assignmentId, list);
+  }
+  return visible.map(assignment => {
+    const row = submissionByAssignment.get(assignment.id);
+    return {
+      assignment,
+      submission: row?.submission ?? null,
+      fileId: row?.fileId ?? null,
+      fileName: row?.fileName ?? null,
+      fileMimeType: row?.fileMimeType ?? null,
+      attachments: attachmentsByAssignment.get(assignment.id) ?? [],
+    };
+  });
 }
 
 /**
@@ -1976,7 +2350,7 @@ export async function upsertAssignmentSubmission(values: {
   } | null;
 }): Promise<number> {
   const db = await getDb();
-  if (!db) throw new Error("Database unavailable");
+  if (!db) throw new Error("تعذّر الاتصال بقاعدة البيانات. جرّب مرة أخرى.");
   const existing = await db
     .select()
     .from(assignmentSubmissions)
@@ -1988,6 +2362,9 @@ export async function upsertAssignmentSubmission(values: {
     )
     .limit(1);
   const current = existing[0];
+  if (current?.status === "graded") {
+    throw new Error("تم تصحيح هذا الواجب ولا يمكن إعادة تسليمه");
+  }
 
   const submissionId = await db.transaction(async tx => {
     let id: number;
@@ -2001,9 +2378,9 @@ export async function upsertAssignmentSubmission(values: {
           status: "submitted",
           submittedAt: new Date(),
           updatedAt: new Date(),
-          // A resubmission reopens the work: the old grade no longer applies.
+          // A resubmission after "returned" reopens the work; the old grade no
+          // longer applies. The teacher's feedback stays visible until regraded.
           grade: null,
-          feedback: null,
           gradedBy: null,
           gradedAt: null,
         })
@@ -2022,16 +2399,18 @@ export async function upsertAssignmentSubmission(values: {
       });
       id = Number(result[0].insertId);
     }
-    if (values.file) {
+    if (values.file !== undefined) {
       await tx.delete(assignmentFiles).where(eq(assignmentFiles.submissionId, id));
-      await tx.insert(assignmentFiles).values({
-        submissionId: id,
-        storageKey: randomUUID(),
-        originalName: values.file.originalName,
-        mimeType: values.file.mimeType,
-        size: values.file.size,
-        dataBase64: values.file.dataBase64,
-      });
+      if (values.file) {
+        await tx.insert(assignmentFiles).values({
+          submissionId: id,
+          storageKey: randomUUID(),
+          originalName: values.file.originalName,
+          mimeType: values.file.mimeType,
+          size: values.file.size,
+          dataBase64: values.file.dataBase64,
+        });
+      }
     }
     return id;
   });
@@ -2040,18 +2419,22 @@ export async function upsertAssignmentSubmission(values: {
 
 export async function gradeAssignmentSubmission(values: {
   submissionId: number;
-  grade: number;
+  grade?: number | null;
   feedback?: string | null;
+  lineComments?: string | null;
+  decision?: "graded" | "returned";
   gradedBy: number | null;
 }): Promise<void> {
   const db = await getDb();
-  if (!db) throw new Error("Database unavailable");
+  if (!db) throw new Error("تعذّر الاتصال بقاعدة البيانات. جرّب مرة أخرى.");
+  const status = values.decision ?? "graded";
   await db
     .update(assignmentSubmissions)
     .set({
-      status: "graded",
-      grade: values.grade,
+      status,
+      grade: status === "graded" ? (values.grade ?? null) : null,
       feedback: values.feedback?.trim() || null,
+      lineComments: values.lineComments?.trim() || null,
       gradedBy: values.gradedBy,
       gradedAt: new Date(),
       updatedAt: new Date(),
@@ -2067,8 +2450,16 @@ export async function gradeAssignmentSubmission(values: {
  */
 export async function getAssignmentStatsByStudent(
   studentIds: number[],
-): Promise<Map<number, { total: number; submitted: number; graded: number }>> {
-  const result = new Map<number, { total: number; submitted: number; graded: number }>();
+): Promise<
+  Map<
+    number,
+    { total: number; submitted: number; graded: number; gradeSum: number }
+  >
+> {
+  const result = new Map<
+    number,
+    { total: number; submitted: number; graded: number; gradeSum: number }
+  >();
   const db = await getDb();
   if (!db || studentIds.length === 0) return result;
   const roster = await db
@@ -2084,10 +2475,25 @@ export async function getAssignmentStatsByStudent(
     if (row.course) set.add(row.course);
     coursesByStudent.set(row.id, set);
   }
-  const groupIds = Array.from(new Set(Array.from(groupByStudent.values()).filter((id): id is number => id != null)));
+  const groupIds = Array.from(
+    new Set(
+      Array.from(groupByStudent.values()).filter(
+        (id): id is number => id != null,
+      ),
+    ),
+  );
   if (groupIds.length === 0) return result;
   const [assignmentRows, submissionRows] = await Promise.all([
-    db.select().from(assignments).where(and(inArray(assignments.groupId, groupIds), eq(assignments.active, true))),
+    db
+      .select()
+      .from(assignments)
+      .where(
+        and(
+          inArray(assignments.groupId, groupIds),
+          eq(assignments.active, true),
+          eq(assignments.status, "published"),
+        ),
+      ),
     db
       .select({ submission: assignmentSubmissions })
       .from(assignmentSubmissions)
@@ -2099,10 +2505,20 @@ export async function getAssignmentStatsByStudent(
     const groupId = groupByStudent.get(studentId) ?? null;
     const courses = coursesByStudent.get(studentId) ?? new Set<CourseName>();
     const relevant = assignmentRows
-      .filter(row => row.groupId === groupId && courses.has(row.course))
+      .filter(
+        row =>
+          row.groupId === groupId &&
+          courses.has(row.course) &&
+          assignmentTargetsStudent(row, studentId),
+      )
       .map(row => row.id);
     relevantByStudent.set(studentId, relevant);
-    result.set(studentId, { total: relevant.length, submitted: 0, graded: 0 });
+    result.set(studentId, {
+      total: relevant.length,
+      submitted: 0,
+      graded: 0,
+      gradeSum: 0,
+    });
   }
   for (const row of submissionRows) {
     const relevant = relevantByStudent.get(row.submission.studentId);
@@ -2110,7 +2526,14 @@ export async function getAssignmentStatsByStudent(
     const bucket = result.get(row.submission.studentId);
     if (!bucket) continue;
     bucket.submitted += 1;
-    if (row.submission.status === "graded") bucket.graded += 1;
+    // Ungraded/returned work is never counted as a zero in the average.
+    if (
+      row.submission.status === "graded" &&
+      row.submission.grade != null
+    ) {
+      bucket.graded += 1;
+      bucket.gradeSum += row.submission.grade;
+    }
   }
   return result;
 }

@@ -6,7 +6,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Eye,
-  MessageSquare,
+  Pencil,
   RefreshCw,
   Search,
   Settings2,
@@ -25,7 +25,6 @@ import { useAuth } from "@/_core/hooks/useAuth";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -44,15 +43,21 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { trpc } from "@/lib/trpc";
-import { useLocation } from "wouter";
 import LeadDetailsSheet from "./LeadDetailsSheet";
 import LeadEmployeesDialog from "./LeadEmployeesDialog";
 import LeadStatusDialog from "./LeadStatusDialog";
-import { formatLeadDate, statusTone, syncLabel, syncTone } from "./leadsUi";
+import {
+  formatLeadDate,
+  statusTone,
+  syncLabel,
+  syncTitle,
+  syncTone,
+  publicSyncErrorMessage,
+} from "./leadsUi";
 
 const PAGE_SIZE = 20;
 
-const COURSES = ["Scratch", "Robotics", "Web", "Python"] as const;
+const COURSES = ["Scratch", "Robotics", "Web", "Python", "Grade10"] as const;
 
 type QuickFilter = "all" | LeadStatus | "mine" | "overdue";
 
@@ -64,7 +69,7 @@ function CounterCard({
   onClick,
 }: {
   label: string;
-  value: number;
+  value: number | null;
   tone: string;
   active: boolean;
   onClick: () => void;
@@ -77,7 +82,9 @@ function CounterCard({
         active ? "ring-2 ring-primary/40" : ""
       }`}
     >
-      <div className="text-2xl font-bold">{value.toLocaleString("en-US")}</div>
+      <div className="text-2xl font-bold">
+        {value == null ? "—" : value.toLocaleString("en-US")}
+      </div>
       <div className="mt-1 text-xs font-medium opacity-80">{label}</div>
     </button>
   );
@@ -111,14 +118,9 @@ export default function LeadsManager() {
     targetStatus: "needs_follow_up" | "not_interested";
   } | null>(null);
   const [employeesOpen, setEmployeesOpen] = useState(false);
-  // Selection is intentionally kept across pages and filter changes. "Select
-  // filtered" asks the server for every matching id; the messaging confirmation
-  // re-validates eligibility, so a stale selection can never bypass a rule.
-  const [selectedLeadIds, setSelectedLeadIds] = useState<Set<number>>(
-    () => new Set(),
-  );
-  const [selectingFiltered, setSelectingFiltered] = useState(false);
-  const [, setLocation] = useLocation();
+  const [editingOverdue, setEditingOverdue] = useState(false);
+  const [overdueInput, setOverdueInput] = useState("24");
+  const [overdueError, setOverdueError] = useState<string | null>(null);
 
   useEffect(() => {
     setPage(1);
@@ -176,16 +178,18 @@ export default function LeadsManager() {
     onSuccess: () => {
       toast.success("تم تحديث حالة العميل");
       utils.leads.list.invalidate();
+      utils.leads.detail.invalidate();
+      utils.admin.stats.invalidate();
     },
     onError: error => toast.error(error.message),
   });
   const retrySync = trpc.leads.retrySync.useMutation({
     onSuccess: result => {
       if (result.ok) toast.success("تمت مزامنة العميل");
-      else toast.error(result.error || "لم تتم المزامنة");
+      else toast.error(publicSyncErrorMessage());
       utils.leads.list.invalidate();
     },
-    onError: error => toast.error(error.message),
+    onError: () => toast.error(publicSyncErrorMessage()),
   });
   const reconcile = trpc.leads.reconcileSync.useMutation({
     onSuccess: result => {
@@ -194,6 +198,33 @@ export default function LeadsManager() {
     },
     onError: error => toast.error(error.message),
   });
+  const updateOverdueHours = trpc.leads.setOverdueHours.useMutation({
+    onSuccess: result => {
+      toast.success(`تم تحديث مدة التنبيه إلى ${result.overdueHours} ساعة`);
+      setEditingOverdue(false);
+      setOverdueError(null);
+      utils.leads.list.invalidate();
+      utils.admin.stats.invalidate();
+    },
+    onError: error =>
+      setOverdueError(error.message || "تعذر حفظ مدة التنبيه"),
+  });
+
+  const startOverdueEdit = () => {
+    setOverdueInput(String(list.data?.thresholdHours ?? 24));
+    setOverdueError(null);
+    setEditingOverdue(true);
+  };
+
+  const saveOverdueHours = () => {
+    const hours = Number(overdueInput);
+    if (!Number.isInteger(hours) || hours < 1 || hours > 720) {
+      setOverdueError("مدة التنبيه يجب أن تكون رقمًا صحيحًا بين 1 و720 ساعة");
+      return;
+    }
+    setOverdueError(null);
+    updateOverdueHours.mutate({ hours });
+  };
 
   const counters = list.data?.counters;
   const rows = list.data?.items ?? [];
@@ -241,56 +272,6 @@ export default function LeadsManager() {
     setMine(false);
     setOverdueOnly(false);
     setPage(1);
-  };
-
-  const toggleLead = (id: number) => {
-    setSelectedLeadIds(current => {
-      const next = new Set(current);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  };
-
-  const toggleCurrentPage = (checked: boolean) => {
-    setSelectedLeadIds(current => {
-      const next = new Set(current);
-      for (const lead of rows) {
-        if (checked) next.add(lead.id);
-        else next.delete(lead.id);
-      }
-      return next;
-    });
-  };
-
-  const selectAllFiltered = async () => {
-    setSelectingFiltered(true);
-    try {
-      const result = await utils.messaging.recipients.ids.fetch({
-        source: "leads",
-        search: deferredName.trim() || undefined,
-        status: statusFilter === "all" ? undefined : statusFilter,
-        course:
-          courseFilter === "all"
-            ? undefined
-            : (courseFilter as (typeof COURSES)[number]),
-        assignedEmployeeId:
-          employeeFilter === "all" ? undefined : Number(employeeFilter),
-      });
-      setSelectedLeadIds(new Set(result.ids));
-      toast.success(`تم تحديد ${result.total} عميلاً مطابقاً للفلاتر`);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "تعذر تحديد النتائج");
-    } finally {
-      setSelectingFiltered(false);
-    }
-  };
-
-  const startCampaign = () => {
-    if (!selectedLeadIds.size) return;
-    setLocation(
-      `/messaging?source=leads&ids=${Array.from(selectedLeadIds).join(",")}`,
-    );
   };
 
   const changeStatus = (lead: (typeof rows)[number], value: LeadStatus) => {
@@ -374,19 +355,8 @@ export default function LeadsManager() {
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
             <div>
               <b>Google Sheets غير مهيأ.</b> التسجيلات تُحفظ في قاعدة البيانات،
-              لكن النسخ إلى Sheets لن يعمل حتى تضيف المتغيرات:{" "}
-              <span dir="ltr" className="font-mono text-xs">
-                {syncConfig.data.missing.join(", ")}
-              </span>
-              {syncConfig.data.serviceAccountEmail ? (
-                <>
-                  {" "}
-                  — شارك الشيت مع{" "}
-                  <span dir="ltr" className="font-mono text-xs">
-                    {syncConfig.data.serviceAccountEmail}
-                  </span>
-                </>
-              ) : null}
+              لكن النسخ الاحتياطي إلى Google Sheets لن يعمل حتى تستكمل إعدادات
+              المزامنة على السيرفر. تواصل مع مسؤول النظام لضبط الاتصال.
             </div>
           </div>
         </div>
@@ -395,7 +365,7 @@ export default function LeadsManager() {
       {isAdmin && (counters?.syncFailed ?? 0) > 0 ? (
         <div className="flex flex-col items-start justify-between gap-2 rounded-2xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-sm text-rose-700 dark:text-rose-300 sm:flex-row sm:items-center">
           <span>
-            <b>{counters?.syncFailed}</b> عميل لم يتم نسخه إلى Google Sheets.
+            <b>{counters?.syncFailed}</b> عميل لم تُنسخ إلى Google Sheets.
             البيانات محفوظة، لكن النسخة الاحتياطية غير مكتملة.
           </span>
           <Button
@@ -418,42 +388,42 @@ export default function LeadsManager() {
       <div className="grid grid-cols-2 gap-2 md:grid-cols-4 xl:grid-cols-6">
         <CounterCard
           label="جديد"
-          value={counters?.new ?? 0}
+          value={counters ? counters.new : null}
           tone="admin-tone-azure"
           active={activeQuick === "new"}
           onClick={() => applyQuick("new")}
         />
         <CounterCard
           label="يحتاج متابعة"
-          value={counters?.needs_follow_up ?? 0}
+          value={counters ? counters.needs_follow_up : null}
           tone="admin-tone-mist"
           active={activeQuick === "needs_follow_up"}
           onClick={() => applyQuick("needs_follow_up")}
         />
         <CounterCard
           label="اشترك"
-          value={counters?.subscribed ?? 0}
+          value={counters ? counters.subscribed : null}
           tone="admin-tone-navy"
           active={activeQuick === "subscribed"}
           onClick={() => applyQuick("subscribed")}
         />
         <CounterCard
           label="غير راغب"
-          value={counters?.not_interested ?? 0}
+          value={counters ? counters.not_interested : null}
           tone="admin-tone-graphite"
           active={activeQuick === "not_interested"}
           onClick={() => applyQuick("not_interested")}
         />
         <CounterCard
           label="متأخر في الاتصال"
-          value={counters?.overdue ?? 0}
+          value={counters ? counters.overdue : null}
           tone="admin-tone-mist"
           active={activeQuick === "overdue"}
           onClick={() => applyQuick("overdue")}
         />
         <CounterCard
           label="إجمالي العملاء"
-          value={counters?.total ?? 0}
+          value={counters ? counters.total : null}
           tone="admin-tone-azure"
           active={activeQuick === "all"}
           onClick={() => applyQuick("all")}
@@ -607,44 +577,64 @@ export default function LeadsManager() {
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
             <span>
               <SlidersHorizontal className="me-1 inline h-3.5 w-3.5" />
-              {list.data?.total ?? 0} عميل مطابق — الأحدث أولاً
+              {list.data ? list.data.total : "—"} عميل مطابق — الأحدث أولاً
             </span>
-            <span>حد التنبيه: {list.data?.thresholdHours ?? 24} ساعة</span>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-primary/20 bg-primary/5 p-3 text-sm">
-            <span className="font-semibold">
-              المحددون: {selectedLeadIds.size}
-            </span>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={selectingFiltered}
-              onClick={selectAllFiltered}
-            >
-              {selectingFiltered ? "جاري التحديد…" : "تحديد كل النتائج المصفاة"}
-            </Button>
-            <Button
-              size="sm"
-              className="gap-1"
-              disabled={!selectedLeadIds.size}
-              onClick={startCampaign}
-            >
-              <MessageSquare className="h-3.5 w-3.5" />
-              بدء رسالة جماعية
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={!selectedLeadIds.size}
-              onClick={() => setSelectedLeadIds(new Set())}
-            >
-              مسح التحديد
-            </Button>
-            <span className="text-xs text-muted-foreground">
-              التحديد يبقى مع تغيير الصفحة والفلاتر، ويُعاد التحقق منه قبل
-              الإرسال.
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span>حد التنبيه: {list.data?.thresholdHours ?? 24} ساعة</span>
+              {isAdmin && !editingOverdue ? (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-6 gap-1 rounded-full px-2 text-[11px]"
+                  onClick={startOverdueEdit}
+                >
+                  <Pencil className="h-3 w-3" />
+                  تعديل المدة
+                </Button>
+              ) : null}
+              {isAdmin && editingOverdue ? (
+                <span className="inline-flex flex-wrap items-center gap-1.5">
+                  <Input
+                    id="lead-overdue-hours"
+                    aria-label="مدة التنبيه بالساعات"
+                    type="number"
+                    min={1}
+                    max={720}
+                    value={overdueInput}
+                    onChange={event => {
+                      setOverdueInput(event.target.value);
+                      setOverdueError(null);
+                    }}
+                    className="h-7 w-20"
+                  />
+                  <span>ساعة</span>
+                  <Button
+                    size="sm"
+                    className="h-7 px-2 text-xs"
+                    onClick={saveOverdueHours}
+                    disabled={updateOverdueHours.isPending}
+                  >
+                    {updateOverdueHours.isPending ? "جارٍ الحفظ…" : "حفظ"}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 px-2 text-xs"
+                    onClick={() => {
+                      setEditingOverdue(false);
+                      setOverdueError(null);
+                    }}
+                  >
+                    إلغاء
+                  </Button>
+                </span>
+              ) : null}
+              {overdueError ? (
+                <span role="alert" className="text-xs text-destructive">
+                  {overdueError}
+                </span>
+              ) : null}
+            </div>
           </div>
 
           {list.isLoading ? (
@@ -679,21 +669,9 @@ export default function LeadsManager() {
           ) : (
             <>
               <div className="hidden lg:block">
-                <Table className="min-w-[1050px]">
+                <Table className="min-w-[1000px]">
                   <TableHeader>
                     <TableRow>
-                      <TableHead className="w-10 text-start">
-                        <Checkbox
-                          aria-label="تحديد كل العملاء في الصفحة"
-                          checked={
-                            rows.length > 0 &&
-                            rows.every(lead => selectedLeadIds.has(lead.id))
-                          }
-                          onCheckedChange={value =>
-                            toggleCurrentPage(Boolean(value))
-                          }
-                        />
-                      </TableHead>
                       <TableHead className="text-start">اسم العميل</TableHead>
                       <TableHead className="text-start">رقم الهاتف</TableHead>
                       <TableHead className="text-start">الكورس</TableHead>
@@ -715,16 +693,14 @@ export default function LeadsManager() {
                   <TableBody>
                     {rows.map(lead => (
                       <TableRow key={lead.id} className="align-top">
-                        <TableCell>
-                          <Checkbox
-                            aria-label={`تحديد ${lead.fullName}`}
-                            checked={selectedLeadIds.has(lead.id)}
-                            onCheckedChange={() => toggleLead(lead.id)}
-                          />
-                        </TableCell>
                         <TableCell className="whitespace-normal">
                           <div className="font-semibold">{lead.fullName}</div>
                           <div className="mt-1 flex flex-wrap gap-1">
+                            <Badge
+                              className={`text-[10px] ${statusTone(lead.status)}`}
+                            >
+                              {LEAD_STATUS_LABELS[lead.status]}
+                            </Badge>
                             {lead.isOverdue ? (
                               <Badge className="border-rose-500/40 bg-rose-500/10 text-[10px] text-rose-700 dark:text-rose-300">
                                 متأخر في الاتصال
@@ -800,19 +776,34 @@ export default function LeadsManager() {
                                 <UserRoundCheck className="h-3.5 w-3.5" />
                               </Button>
                             ) : null}
-                            <button
-                              type="button"
-                              title={
-                                lead.googleSheetSyncError ??
-                                syncLabel(lead.googleSheetSyncStatus)
-                              }
-                              onClick={() => retrySync.mutate({ id: lead.id })}
+                            <span
+                              title={syncTitle(lead.googleSheetSyncStatus)}
                               className={`rounded-full border px-2 py-1 text-[10px] font-semibold ${syncTone(
                                 lead.googleSheetSyncStatus
                               )}`}
                             >
                               {syncLabel(lead.googleSheetSyncStatus)}
-                            </button>
+                            </span>
+                            {lead.googleSheetSyncStatus === "failed" ? (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="h-6 gap-1 px-2 text-[10px]"
+                                onClick={() =>
+                                  retrySync.mutate({ id: lead.id })
+                                }
+                                disabled={retrySync.isPending}
+                              >
+                                <RefreshCw
+                                  className={
+                                    retrySync.isPending
+                                      ? "h-3 w-3 animate-spin"
+                                      : "h-3 w-3"
+                                  }
+                                />
+                                إعادة محاولة
+                              </Button>
+                            ) : null}
                           </div>
                         </TableCell>
                       </TableRow>
@@ -828,21 +819,13 @@ export default function LeadsManager() {
                     className="rounded-2xl border border-border/70 p-4"
                   >
                     <div className="flex flex-wrap items-start justify-between gap-2">
-                      <div className="flex items-start gap-2">
-                        <Checkbox
-                          className="mt-1"
-                          aria-label={`تحديد ${lead.fullName}`}
-                          checked={selectedLeadIds.has(lead.id)}
-                          onCheckedChange={() => toggleLead(lead.id)}
-                        />
-                        <div>
-                          <div className="font-semibold">{lead.fullName}</div>
-                          <div
-                            className="mt-0.5 text-xs text-muted-foreground"
-                            dir="ltr"
-                          >
-                            {lead.studentPhone}
-                          </div>
+                      <div className="min-w-0">
+                        <div className="font-semibold">{lead.fullName}</div>
+                        <div
+                          className="mt-0.5 text-xs text-muted-foreground"
+                          dir="ltr"
+                        >
+                          {lead.studentPhone}
                         </div>
                       </div>
                       <Badge className={statusTone(lead.status)}>
@@ -857,15 +840,26 @@ export default function LeadsManager() {
                           متأخر في الاتصال
                         </Badge>
                       ) : null}
-                      <button
-                        type="button"
-                        onClick={() => retrySync.mutate({ id: lead.id })}
+                      <span
+                        title={syncTitle(lead.googleSheetSyncStatus)}
                         className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${syncTone(
                           lead.googleSheetSyncStatus
                         )}`}
                       >
                         {syncLabel(lead.googleSheetSyncStatus)}
-                      </button>
+                      </span>
+                      {lead.googleSheetSyncStatus === "failed" ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-6 gap-1 px-2 text-[10px]"
+                          onClick={() => retrySync.mutate({ id: lead.id })}
+                          disabled={retrySync.isPending}
+                        >
+                          <RefreshCw className="h-3 w-3" />
+                          إعادة محاولة
+                        </Button>
+                      ) : null}
                     </div>
                     <div className="mt-2 grid grid-cols-2 gap-2 text-xs text-muted-foreground">
                       <span>

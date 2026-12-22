@@ -9,7 +9,7 @@ export const PHONE_VALIDATION_MESSAGE =
   "اكتب رقم موبايل مصري صحيح، مثال: 01012345678";
 export const PHONE_REQUIRED_MESSAGE = "رقم الهاتف مطلوب";
 export const IMAGE_VALIDATION_MESSAGE =
-  "Enter a valid HTTPS image URL or a path that starts with /images/";
+  "اكتب رابط صورة صحيحًا يبدأ بـ https:// أو مسارًا يبدأ بـ /images/";
 
 /**
  * Egyptian mobile numbers are `1[0125]` followed by 8 digits. Landlines are

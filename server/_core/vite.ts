@@ -6,9 +6,14 @@ import path from "path";
 import { createServer as createViteServer, loadConfigFromFile } from "vite";
 
 export async function setupVite(app: Express, server: Server) {
+  // The public tunnel points at this dev server, and Vite's HMR client reloads
+  // the whole page whenever its WebSocket drops and reconnects (wiping a form
+  // being filled in). Keep HMR off unless a developer explicitly opts in; the
+  // Vite client script is removed below so it cannot poll/reconnect at all.
+  const hmrEnabled = process.env.VITE_ENABLE_HMR === "true";
   const serverOptions = {
     middlewareMode: true,
-    hmr: { server },
+    hmr: hmrEnabled ? { server } : (false as const),
     allowedHosts: true as const,
   };
 
@@ -30,6 +35,39 @@ export async function setupVite(app: Express, server: Server) {
     appType: "custom",
   });
 
+  if (!hmrEnabled) {
+    // Vite's CSS modules still import `/@vite/client` for style injection. Serve
+    // a tiny no-HMR shim instead of the real client, whose WebSocket reconnect
+    // handler calls location.reload() and would wipe forms when the tunnel or
+    // Preview connection drops.
+    app.get("/@vite/client", (_req, res) => {
+      res
+        .status(200)
+        .set("Content-Type", "application/javascript; charset=utf-8")
+        .set("Cache-Control", "no-store")
+        .send(
+          `const noop = () => {};
+export function createHotContext() {
+  return { accept: noop, acceptExports: noop, dispose: noop, prune: noop, decline: noop, invalidate: noop, on: noop, off: noop, send: noop, data: {} };
+}
+export function updateStyle(id, content) {
+  let el = document.querySelector('style[data-vite-dev-id="' + CSS.escape(id) + '"]');
+  if (!el) {
+    el = document.createElement("style");
+    el.setAttribute("data-vite-dev-id", id);
+    document.head.appendChild(el);
+  }
+  el.textContent = content;
+}
+export function removeStyle(id) {
+  const el = document.querySelector('style[data-vite-dev-id="' + CSS.escape(id) + '"]');
+  if (el) el.remove();
+}
+`,
+        );
+    });
+  }
+
   app.use(vite.middlewares);
   app.use("*", async (req, res, next) => {
     const url = req.originalUrl;
@@ -48,7 +86,13 @@ export async function setupVite(app: Express, server: Server) {
         `src="/src/main.tsx"`,
         `src="/src/main.tsx?v=${nanoid()}"`
       );
-      const page = await vite.transformIndexHtml(url, template);
+      let page = await vite.transformIndexHtml(url, template);
+      if (!hmrEnabled) {
+        page = page.replace(
+          /<script\s+type="module"\s+src="\/@vite\/client"><\/script>\s*/g,
+          "",
+        );
+      }
       res.status(200).set({ "Content-Type": "text/html" }).end(page);
     } catch (e) {
       vite.ssrFixStacktrace(e as Error);

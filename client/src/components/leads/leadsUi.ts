@@ -55,6 +55,21 @@ export function syncTone(status: string): string {
 
 export function syncLabel(status: string): string {
   if (status === "synced") return "تم النسخ";
-  if (status === "failed") return "لم يتم النسخ";
+  if (status === "failed") return "لم تُنسخ";
   return "قيد النسخ";
+}
+
+/** Generic public copy: never include server variable names in the UI. */
+export const GOOGLE_SHEETS_NOT_READY_TEXT = "Google Sheets غير مهيأ بعد.";
+export const GOOGLE_SHEETS_SYNC_ERROR_TEXT =
+  "Google Sheets غير مهيأ بعد. البيانات محفوظة، وأعد المحاولة بعد ضبط المزامنة على السيرفر.";
+
+export function syncTitle(status: string): string {
+  if (status === "synced") return "تم النسخ إلى Google Sheets";
+  if (status === "failed") return GOOGLE_SHEETS_SYNC_ERROR_TEXT;
+  return "قيد النسخ إلى Google Sheets";
+}
+
+export function publicSyncErrorMessage(): string {
+  return GOOGLE_SHEETS_SYNC_ERROR_TEXT;
 }

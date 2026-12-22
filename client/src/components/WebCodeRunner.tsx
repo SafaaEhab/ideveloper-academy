@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+﻿import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Code2,
   Copy,
@@ -28,11 +28,11 @@ const BRIDGE = `<script>(function(){
     }catch(e){ return String(v); }
   };
   window.addEventListener("error",function(e){
-    send("error",(e&&e.message)||"Script error");
+    send("error",(e&&e.message)||"خطأ في السكربت");
   });
   window.addEventListener("unhandledrejection",function(e){
     var r=e&&e.reason;
-    send("error",(r&&r.message)||r||"Promise rejected");
+    send("error",(r&&r.message)||r||"الطلب لم يكتمل");
   });
   // A link the student typed is their problem to check; a bare file name is
   // waiting for them to hand it over. Saying which one saves the guessing.
@@ -40,12 +40,12 @@ const BRIDGE = `<script>(function(){
     return /^(https?:|data:|blob:|\\/\\/)/i.test(String(what).trim());
   };
   var why=function(what){
-    return isRemote(what)?"this file did not load":"no file added for this name";
+    return isRemote(what)?"الملف لم يُحمّل":"لم يُضف ملف بهذا الاسم";
   };
   var advice=function(what){
     return isRemote(what)
-      ? "could not be opened. Check the address is right and still online."
-      : "Add it with the Add media button above, picking the file with exactly that name. Anything already on the internet works without it.";
+      ? "تعذّر فتحه. تأكد أن العنوان صحيح وما زال متاحًا على الإنترنت."
+      : "أضفه بزر «إضافة وسائط» بالأعلى، واختر الملف بنفس الاسم تمامًا. أي ملف موجود على الإنترنت يعمل بدون ذلك.";
   };
   /**
    * Explains a missing file on a player, without taking the player away.
@@ -67,6 +67,7 @@ const BRIDGE = `<script>(function(){
     if(!box){
       box=document.createElement("div");
       box.className="preview-missing";
+      box.setAttribute("dir","rtl");
       player.parentNode.insertBefore(box,player.nextSibling);
       try{ player.style.outline="2px dashed #f59e0b"; }catch(e){}
     }
@@ -91,6 +92,7 @@ const BRIDGE = `<script>(function(){
       var scriptNote=document.createElement("div");
       scriptNote.className="preview-missing";
       scriptNote.setAttribute("data-file",scriptSrc);
+      scriptNote.setAttribute("dir","rtl");
       scriptNote.textContent="SCRIPT \\u2014 "+why(scriptSrc)+": \\""+scriptSrc+"\\"";
       (document.body||document.documentElement).appendChild(scriptNote);
       send("warn",advice(scriptSrc)+" \\""+scriptSrc+"\\"");
@@ -107,7 +109,7 @@ const BRIDGE = `<script>(function(){
       // A poster is named on the player itself, and a missing one only costs the
       // picture before the video starts, so it is reported without any fuss.
       var poster=el.getAttribute("poster");
-      if(poster){ explainPlayer(el,poster,"poster"); }
+      if(poster){ explainPlayer(el,poster,"صورة الغلاف"); }
       var src=el.getAttribute("src");
       if(src){ explainPlayer(el,src,""); }
       return;
@@ -116,6 +118,7 @@ const BRIDGE = `<script>(function(){
     var what=el.getAttribute("src")||"";
     var box=document.createElement("div");
     box.className="preview-missing";
+    box.setAttribute("dir","rtl");
     box.textContent=tag.toUpperCase()+" \\u2014 "+why(what)+": \\""+what+"\\"";
     if(el.parentNode){el.parentNode.replaceChild(box,el);}
     send("warn",advice(what)+" \\""+what+"\\"");
@@ -132,7 +135,7 @@ const BRIDGE = `<script>(function(){
     var poster=player.getAttribute("poster");
     if(!poster||/^(data:|blob:)/i.test(poster)){return;}
     var probe=new Image();
-    probe.onerror=function(){ explainPlayer(player,poster,"poster"); };
+    probe.onerror=function(){ explainPlayer(player,poster,"صورة الغلاف"); };
     probe.src=poster;
   };
   var checkPosters=function(){
@@ -165,7 +168,7 @@ const BRIDGE = `<script>(function(){
 const HEAD = `<head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Live preview</title>
+<title>معاينة مباشرة</title>
 <style>
   :root { color-scheme: light; }
   body {
@@ -420,7 +423,7 @@ export function buildPreviewDocument(
   if (kind === "document") {
     doc = src;
   } else if (kind === "css") {
-    doc = `<!doctype html>\n<html lang="en">\n${HEAD}\n<style>\n${src}\n</style>\n</head>\n<body>\n<h1>Heading sample</h1>\n<p>Paragraph sample.</p>\n</body>\n</html>`;
+    doc = `<!doctype html>\n<html lang="en" dir="ltr">\n${HEAD}\n<style>\n${src}\n</style>\n</head>\n<body>\n<h1>Heading sample</h1>\n<p>Paragraph sample.</p>\n</body>\n</html>`;
   } else if (kind === "js") {
     const declared = new Set(declaredNames(src));
     // Widgets are what the DOM offers; bindings are only for names the snippet
@@ -432,7 +435,7 @@ export function buildPreviewDocument(
       .map(id => `<button type="button" id="${id}">${id}</button>`)
       .join(" ");
     const scaffold = widgets
-      ? `<div class="preview-note"><strong>Demo widgets</strong> — your script finds and updates these:<br>${widgets}</div>\n`
+      ? `<div class="preview-note" dir="rtl"><strong>عناصر تجريبية</strong> — السكربت يجدها ويحدّثها:<br>${widgets}</div>\n`
       : "";
     const bindings = widgetIds
       .filter(id => !declared.has(id))
@@ -441,15 +444,15 @@ export function buildPreviewDocument(
     const dump = declaredNames(src)
       .map(name => `try { print("${name} = " + ${name}); } catch (e) {}`)
       .join("\n");
-    doc = `<!doctype html>\n<html lang="en">\n${HEAD}\n</head>\n<body>\n${scaffold}<pre id="output"></pre>\n<script>\nconst output = document.getElementById("output");\nconst print = (value) => {\n  const text = value && value.tagName ? "<" + value.tagName.toLowerCase() + ">" : String(value);\n  output.textContent += text + "\\n";\n};\ntry {\n${bindings}\n${src}\n${dump}\n} catch (error) { print("Error: " + error.message); }\n<\/script>\n</body>\n</html>`;
+    doc = `<!doctype html>\n<html lang="en" dir="ltr">\n${HEAD}\n</head>\n<body>\n${scaffold}<pre id="output" dir="ltr"></pre>\n<script>\nconst output = document.getElementById("output");\nconst print = (value) => {\n  const text = value && value.tagName ? "<" + value.tagName.toLowerCase() + ">" : String(value);\n  output.textContent += text + "\\n";\n};\ntry {\n${bindings}\n${src}\n${dump}\n} catch (error) { print("Error: " + error.message); }\n<\/script>\n</body>\n</html>`;
   } else if (src.length === 0) {
     // The homework editor opens blank on purpose, so pressing Run on it has to
     // say what to do next rather than explain a comment that is not there.
-    doc = `<!doctype html>\n<html lang="en">\n${HEAD}\n</head>\n<body>\n<div class="preview-note"><strong>Nothing here yet.</strong> Write your code in the editor above, then press Run again. The page will appear here.</div>\n</body>\n</html>`;
+    doc = `<!doctype html>\n<html lang="en" dir="ltr">\n${HEAD}\n</head>\n<body>\n<div class="preview-note" dir="rtl"><strong>لا يوجد شيء هنا بعد.</strong> اكتب كودك في المحرر بالأعلى ثم اضغط تشغيل مرة أخرى. ستظهر الصفحة هنا.</div>\n</body>\n</html>`;
   } else if (src.replace(/<!--[\s\S]*?-->/g, "").trim().length === 0) {
-    doc = `<!doctype html>\n<html lang="en">\n${HEAD}\n</head>\n<body>\n${src}\n<div class="preview-note">This example is an HTML comment. Comments start with <code>&lt;!--</code> and end with <code>--&gt;</code> — the browser hides them, so the page looks empty on purpose.</div>\n</body>\n</html>`;
+    doc = `<!doctype html>\n<html lang="en" dir="ltr">\n${HEAD}\n</head>\n<body>\n${src}\n<div class="preview-note" dir="rtl">هذا المثال تعليق HTML. التعليقات تبدأ بـ <code>&lt;!--</code> وتنتهي بـ <code>--&gt;</code> — المتصفح يخفيها، لذلك تبدو الصفحة فارغة عمدًا.</div>\n</body>\n</html>`;
   } else {
-    doc = `<!doctype html>\n<html lang="en">\n${HEAD}\n</head>\n<body>\n${src}\n</body>\n</html>`;
+    doc = `<!doctype html>\n<html lang="en" dir="ltr">\n${HEAD}\n</head>\n<body>\n${src}\n</body>\n</html>`;
   }
 
   // Student files are swapped in before the bridge goes in, so the rewrite can
@@ -525,7 +528,7 @@ export default function WebCodeRunner({
   runLabel,
   copyLabel,
   copiedLabel,
-  addMediaLabel = "Add a picture, video or sound",
+  addMediaLabel = "إضافة صورة أو فيديو أو صوت",
   autoRun = false,
 }: Props) {
   const [open, setOpen] = useState(autoRun);
@@ -626,18 +629,16 @@ export default function WebCodeRunner({
         setDoc(buildPreviewDocument(draftRef.current, library));
         setReloadKey(value => value + 1);
         toast.success(
-          `${pairs.length} file${pairs.length === 1 ? "" : "s"} added — use the file name in your src`
+          `تمت إضافة ${pairs.length} ملف — استخدم اسم الملف في src`
         );
         if (refused.length > 0) {
           toast.error(
-            `${refused.map(file => file.name).join(", ")} ${
-              refused.length === 1 ? "is" : "are"
-            } over ${Math.round(MAX_MEDIA_BYTES / 1024 / 1024)}MB. Make it smaller, or find it online and use the link.`
+            `${refused.map(file => file.name).join("، ")} أكبر من ${Math.round(MAX_MEDIA_BYTES / 1024 / 1024)}MB. صغّره، أو ابحث عنه على الإنترنت واستخدم الرابط.`
           );
         }
       })
       .catch(() => {
-        toast.error("That file could not be read. Try a different one.");
+        toast.error("تعذّرت قراءة الملف. جرّب ملفًا آخر.");
       });
   }, []);
 
@@ -656,11 +657,11 @@ export default function WebCodeRunner({
   return (
     <div className="overflow-hidden rounded-2xl border border-primary/20 bg-card/80">
       <div className="flex flex-wrap items-center gap-2 border-b border-border/70 px-4 py-3 text-sm">
-        <span className="flex items-center gap-2 font-bold">
-          <Code2 className="h-4 w-4 text-primary" />
-          {exampleLabel}
+        <span className="flex min-w-0 flex-1 items-center gap-2 font-bold leading-6">
+          <Code2 className="h-4 w-4 shrink-0 text-primary" />
+          <span className="min-w-0 break-words">{exampleLabel}</span>
         </span>
-        <span className="ms-auto flex flex-wrap gap-2">
+        <span className="flex w-full flex-wrap gap-2 sm:ms-auto sm:w-auto">
           <input
             ref={fileRef}
             type="file"
@@ -682,7 +683,7 @@ export default function WebCodeRunner({
             <Paperclip className="me-2 h-4 w-4" />
             {addMediaLabel}
             {mediaCount > 0 && (
-              <span className="ms-2 rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-bold text-primary">
+              <span className="ms-2 rounded-full bg-primary/10 px-1.5 py-0.5 text-xs font-bold text-primary">
                 {mediaCount}
               </span>
             )}
@@ -701,7 +702,7 @@ export default function WebCodeRunner({
           </Button>
           <Button type="button" size="sm" variant="outline" onClick={reset}>
             <RotateCcw className="me-2 h-4 w-4" />
-            Reset
+            إعادة
           </Button>
           <Button
             type="button"
@@ -725,30 +726,31 @@ export default function WebCodeRunner({
         // scrolls its own overflow, and the preview stops reporting a height.
         <div className="grid gap-3 p-4 lg:grid-cols-2">
           <div className="overflow-hidden rounded-xl border border-border/70 bg-slate-950">
-            <div className="flex items-center gap-1.5 border-b border-white/10 bg-slate-900 px-3 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-              <Terminal className="h-3.5 w-3.5" /> Edit the code
+            <div className="flex items-center gap-1.5 border-b border-white/10 bg-slate-900 px-3 py-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
+              <Terminal className="h-3.5 w-3.5" /> تحرير الكود
             </div>
             <textarea
+              dir="ltr"
               value={draft}
               onChange={event => setDraft(event.target.value)}
               spellCheck={false}
-              aria-label="Editable code"
+              aria-label="كود قابل للتعديل"
               style={{ height: PANE_HEIGHT }}
-              className="block w-full resize-none overflow-y-auto bg-transparent p-4 font-mono text-[13px] leading-6 text-slate-100 outline-none"
+              className="block w-full resize-none overflow-y-auto bg-transparent p-4 text-left font-mono text-[13px] leading-6 text-slate-100 outline-none"
             />
           </div>
 
           <div className="overflow-hidden rounded-xl border border-border/70 bg-white">
-            <div className="flex items-center gap-1.5 border-b border-border/70 bg-slate-100 px-3 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+            <div className="flex items-center gap-1.5 border-b border-border/70 bg-slate-100 px-3 py-2 text-xs font-semibold uppercase tracking-wider text-slate-500">
               <span className="h-2.5 w-2.5 rounded-full bg-rose-400" />
               <span className="h-2.5 w-2.5 rounded-full bg-amber-400" />
               <span className="h-2.5 w-2.5 rounded-full bg-emerald-400" />
-              <span className="ms-2 truncate">preview</span>
+              <span className="ms-2 truncate">معاينة</span>
             </div>
             <iframe
               key={frameKey}
               ref={frameRef}
-              title="Live code preview"
+              title="معاينة الكود المباشرة"
               srcDoc={doc}
               sandbox="allow-scripts allow-modals allow-forms allow-popups"
               style={{ height: PANE_HEIGHT }}
@@ -758,8 +760,8 @@ export default function WebCodeRunner({
 
           {logs.length > 0 && (
             <div className="lg:col-span-2 overflow-hidden rounded-xl border border-slate-800 bg-slate-950">
-              <div className="border-b border-white/10 px-3 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                Console
+              <div className="border-b border-white/10 px-3 py-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
+                وحدة التحكم
               </div>
               <pre className="max-h-40 overflow-auto p-3 font-mono text-xs leading-6">
                 {logs.map((line, index) => (
@@ -772,7 +774,7 @@ export default function WebCodeRunner({
                       : line.level === "warn"
                         ? "▲ "
                         : "› "}
-                    {line.text || "(empty)"}
+                    {line.text || "(فارغ)"}
                   </div>
                 ))}
               </pre>
@@ -781,11 +783,10 @@ export default function WebCodeRunner({
 
           <p className="flex items-start gap-2 text-xs leading-5 text-muted-foreground lg:col-span-2">
             <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-500" />
-            The preview runs in a locked sandbox, so edits cannot reach the
-            website. A picture or sound already on the internet loads straight
-            away; a file from your own disk needs the{" "}
-            {addMediaLabel.toLowerCase()} button, picked under the same name you
-            wrote in the code. Save everything in VS Code to keep it.
+            المعاينة تعمل في بيئة معزولة، لذلك لا تستطيع التعديلات الوصول إلى
+            الموقع. أي صورة أو صوت موجود على الإنترنت يُحمَّل مباشرة، أما الملف
+            الموجود على جهازك فيحتاج زر «{addMediaLabel}» ويجب اختياره بنفس
+            الاسم المكتوب في الكود. احفظ كل شيء في VS Code للاحتفاظ به.
           </p>
         </div>
       )}

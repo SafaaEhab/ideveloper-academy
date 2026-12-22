@@ -1,6 +1,5 @@
 import { useState } from "react";
-import { Link, useLocation, useSearchParams } from "wouter";
-import { toast } from "sonner";
+import { Link, useSearchParams } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -10,8 +9,40 @@ import { API_BASE_URL } from "@/const";
 import { useDocumentLocale } from "@/hooks/useDocumentLocale";
 
 const MIN_PASSWORD_LENGTH = 8;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 type Mode = "login" | "signup";
+
+type FieldErrors = {
+  name?: string;
+  email?: string;
+  password?: string;
+  form?: string;
+};
+
+function arabicServerError(raw: unknown, fallback: string): string {
+  const text = typeof raw === "string" ? raw.trim() : "";
+  if (!text) return fallback;
+  if (/^[\[{]/.test(text)) {
+    try {
+      const parsed = JSON.parse(text) as unknown;
+      const items = Array.isArray(parsed) ? parsed : [parsed];
+      const first = items.find(
+        item =>
+          item &&
+          typeof item === "object" &&
+          typeof (item as { message?: unknown }).message === "string",
+      ) as { message?: string } | undefined;
+      if (first?.message && /[\u0600-\u06FF]/.test(first.message)) {
+        return first.message;
+      }
+    } catch {
+      return fallback;
+    }
+    return fallback;
+  }
+  return /[\u0600-\u06FF]/.test(text) ? text : fallback;
+}
 
 export default function Login() {
   useDocumentLocale("ar", "rtl");
@@ -20,26 +51,36 @@ export default function Login() {
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
+  const [errors, setErrors] = useState<FieldErrors>({});
   const { refresh } = useAuth();
   const [searchParams] = useSearchParams();
-  const [location] = useLocation();
 
   const explicitReturnTo = searchParams.get("returnTo");
   // Only allow same-site paths — never a full URL or a protocol-relative one,
-  // otherwise `returnTo=https://evil…` would become an open redirect.
+  // otherwise `returnTo=https://evil…` becomes an open redirect.
   const returnTo =
     explicitReturnTo && explicitReturnTo.startsWith("/") && !explicitReturnTo.startsWith("//")
       ? explicitReturnTo
       : "/student";
   const isSignup = mode === "signup";
-  const canSubmit =
-    email.trim().length > 0 &&
-    password.length >= (isSignup ? MIN_PASSWORD_LENGTH : 1) &&
-    !busy;
+
+  const validate = (): FieldErrors => {
+    const next: FieldErrors = {};
+    if (!email.trim()) next.email = "اكتب البريد الإلكتروني";
+    else if (!EMAIL_RE.test(email.trim())) next.email = "اكتب بريدًا إلكترونيًا صحيحًا";
+    if (!password) next.password = "اكتب كلمة المرور";
+    else if (isSignup && password.length < MIN_PASSWORD_LENGTH) {
+      next.password = `كلمة المرور يجب أن تكون ${MIN_PASSWORD_LENGTH} أحرف على الأقل`;
+    }
+    return next;
+  };
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!canSubmit) return;
+    if (busy) return;
+    const nextErrors = validate();
+    setErrors(nextErrors);
+    if (Object.keys(nextErrors).length > 0) return;
 
     setBusy(true);
     try {
@@ -54,7 +95,23 @@ export default function Login() {
         }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data?.error || "حدث خطأ ما");
+      if (!res.ok) {
+        const message = arabicServerError(
+          data?.error,
+          isSignup ? "تعذّر إنشاء الحساب. جرّب مرة أخرى." : "تعذّر تسجيل الدخول. جرّب مرة أخرى.",
+        );
+        if (res.status === 401) {
+          setErrors({ password: message });
+        } else if (message.includes("بريد") || message.includes("البريد")) {
+          setErrors({ email: message });
+        } else if (message.includes("كلمة المرور")) {
+          setErrors({ password: message });
+        } else {
+          setErrors({ form: message });
+        }
+        setBusy(false);
+        return;
+      }
 
       // Mirror the session for browsers that block the cookie (Safari ITP,
       // private mode). The server accepts it as a Bearer token.
@@ -69,8 +126,6 @@ export default function Login() {
 
       const result = await refresh();
       // No explicit `returnTo`: send each role to the workspace it can use.
-      // `auth.me` is server-authoritative, so this only picks a landing page —
-      // the dashboards themselves still gate every request server-side.
       const role = result?.data?.role;
       const destination =
         explicitReturnTo ??
@@ -82,8 +137,8 @@ export default function Login() {
               ? "/instructor"
               : returnTo);
       window.location.href = destination;
-    } catch (e: unknown) {
-      toast.error(e instanceof Error ? e.message : "تعذر تسجيل الدخول");
+    } catch {
+      setErrors({ form: "تعذّر الاتصال بالسيرفر. تحقق من الاتصال وجرّب مرة أخرى." });
       setBusy(false);
     }
   };
@@ -105,7 +160,7 @@ export default function Login() {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <form onSubmit={submit} className="space-y-4">
+          <form onSubmit={submit} noValidate className="space-y-4">
             {isSignup && (
               <div className="space-y-2">
                 <Label htmlFor="login-name">الاسم</Label>
@@ -113,9 +168,18 @@ export default function Login() {
                   id="login-name"
                   autoComplete="name"
                   value={name}
-                  onChange={e => setName(e.target.value)}
+                  onChange={e => {
+                    setName(e.target.value);
+                    setErrors(current => ({ ...current, name: undefined, form: undefined }));
+                  }}
                   placeholder="اسمك"
+                  aria-invalid={Boolean(errors.name)}
                 />
+                {errors.name ? (
+                  <p role="alert" className="text-xs text-destructive">
+                    {errors.name}
+                  </p>
+                ) : null}
               </div>
             )}
 
@@ -124,13 +188,21 @@ export default function Login() {
               <Input
                 id="login-email"
                 type="email"
-                required
                 autoComplete="email"
                 value={email}
-                onChange={e => setEmail(e.target.value)}
+                onChange={e => {
+                  setEmail(e.target.value);
+                  setErrors(current => ({ ...current, email: undefined, form: undefined }));
+                }}
                 placeholder="you@example.com"
                 dir="ltr"
+                aria-invalid={Boolean(errors.email)}
               />
+              {errors.email ? (
+                <p role="alert" className="text-xs text-destructive">
+                  {errors.email}
+                </p>
+              ) : null}
             </div>
 
             <div className="space-y-2">
@@ -138,16 +210,23 @@ export default function Login() {
               <Input
                 id="login-password"
                 type="password"
-                required
-                minLength={isSignup ? MIN_PASSWORD_LENGTH : undefined}
                 autoComplete={isSignup ? "new-password" : "current-password"}
                 value={password}
-                onChange={e => setPassword(e.target.value)}
+                onChange={e => {
+                  setPassword(e.target.value);
+                  setErrors(current => ({ ...current, password: undefined, form: undefined }));
+                }}
                 placeholder={isSignup ? "8 أحرف على الأقل" : "كلمة المرور"}
+                aria-invalid={Boolean(errors.password || errors.form)}
               />
+              {errors.password || errors.form ? (
+                <p role="alert" className="text-xs text-destructive">
+                  {errors.password ?? errors.form}
+                </p>
+              ) : null}
             </div>
 
-            <Button type="submit" className="h-12 w-full rounded-2xl" disabled={!canSubmit}>
+            <Button type="submit" className="h-12 w-full rounded-2xl" disabled={busy}>
               {busy
                 ? "جارٍ الانتظار…"
                 : isSignup
@@ -156,14 +235,15 @@ export default function Login() {
             </Button>
           </form>
 
-          <p className="mt-6 text-center text-sm text-muted-foreground">
+          <p className="mt-6 flex flex-wrap items-center justify-center gap-x-1 text-center text-sm text-muted-foreground">
             {isSignup ? "لديك حساب بالفعل؟" : "أول مرة هنا؟"}{" "}
             <button
               type="button"
-              className="font-semibold text-primary underline-offset-4 hover:underline"
+              className="inline-flex min-h-11 items-center px-2 font-semibold text-primary underline-offset-4 hover:underline"
               onClick={() => {
                 setMode(isSignup ? "login" : "signup");
                 setPassword("");
+                setErrors({});
               }}
             >
               {isSignup ? "تسجيل الدخول" : "إنشاء حساب"}
@@ -171,7 +251,10 @@ export default function Login() {
           </p>
 
           <p className="mt-4 text-center text-sm">
-            <Link href="/" className="text-muted-foreground underline-offset-4 hover:underline">
+            <Link
+              href="/"
+              className="inline-flex min-h-11 items-center px-2 text-muted-foreground underline-offset-4 hover:underline"
+            >
               العودة إلى الرئيسية
             </Link>
           </p>

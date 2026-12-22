@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+﻿import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   ArrowRight,
   BarChart3,
@@ -8,6 +8,8 @@ import {
   ChevronUp,
   Code2,
   Copy,
+  FileText,
+  GraduationCap,
   Lightbulb,
   LockKeyhole,
   Map,
@@ -32,6 +34,8 @@ import { Separator } from "@/components/ui/separator";
 import { toast } from "sonner";
 import { trpc, LIVE_REFETCH_INTERVAL } from "@/lib/trpc";
 import { useTheme } from "@/contexts/ThemeContext";
+import ArabicPhaseMeta from "@/components/ArabicPhaseMeta";
+import { stripSectionNumberPrefix } from "@/lib/sectionTitle";
 import { useDocumentLocale } from "@/hooks/useDocumentLocale";
 import StudentPerformanceSection from "@/components/performance/StudentPerformanceSection";
 import StudentAssignments from "@/components/StudentAssignments";
@@ -46,6 +50,30 @@ import {
   allScratchLessons,
   curriculumPhases as scratchPhases,
 } from "@/data/scratchCurriculum";
+import {
+  allGrade10Lessons,
+  areAllGrade10LessonsComplete,
+  curriculumPhases as grade10Phases,
+  QUESTION_BANK_PHASE,
+  questionBank,
+  quickTrainingQuestions,
+  type Grade10Lesson,
+} from "@/data/grade10Curriculum";
+import {
+  allGrade10PlatformLessons,
+  completedPlatformLessonCount,
+} from "@/data/grade10PlatformCurriculum";
+import Grade10LessonContent, { renderGrade10Inline } from "@/components/Grade10LessonContent";
+import Grade10QuestionCard from "@/components/Grade10QuestionCard";
+import Grade10PlatformPortal from "@/components/Grade10PlatformPortal";
+import {
+  Grade10TrackChooser,
+  Grade10TrackSwitcher,
+  type Grade10Track,
+} from "@/components/Grade10TrackSelector";
+import { useGrade10Progress } from "@/hooks/useGrade10Progress";
+import { sanitizeGrade10DisplayText } from "@/lib/grade10Display";
+import { summarizeGrade10Progress } from "@/lib/grade10Progress";
 import WebCourse from "@/components/WebCourse";
 import PythonRunner from "@/components/PythonRunner";
 import CertificateClaim from "@/components/CertificateClaim";
@@ -63,76 +91,94 @@ type Track = "core" | "problem";
 const courseCatalog = [
   {
     name: "Scratch",
-    description: "Visual stories, games, and creative thinking",
+    description: "قصص مرئية وألعاب وتفكير إبداعي",
     icon: Sparkles,
     color: "from-pink-500/20 to-rose-500/5",
   },
   {
     name: "Robotics",
-    description: "Build, control, and explore smart machines",
+    description: "ابنِ وتحمّل الأجهزة الذكية واستكشفها",
     icon: Target,
     color: "from-orange-500/20 to-amber-500/5",
   },
   {
     name: "Web",
-    description: "Create your first websites and digital ideas",
+    description: "أنشئ أول موقع إلكتروني وأفكارك الرقمية",
     icon: Code2,
     color: "from-cyan-500/20 to-blue-500/5",
   },
   {
     name: "Python",
-    description: "A five-month journey from basics to problem solving",
+    description: "رحلة خمسة أشهر من الأساسيات إلى حل المشكلات",
     icon: BookOpen,
     color: "from-violet-500/20 to-indigo-500/5",
   },
+  {
+    name: "Grade10",
+    description: "أولى بكالوريا — البرمجة والذكاء الاصطناعي: مراجعة الفصل الدراسي الأول",
+    icon: GraduationCap,
+    color: "from-teal-500/20 to-emerald-500/5",
+  },
 ] as const;
 
+/**
+ * The Baccalaureate course mark and unit names, mirroring PYTHON_LOGO and
+ * PYTHON_PHASES: one cover for every session, one Arabic name per unit.
+ */
+const GRADE10_HERO = "/curriculum/grade10/hero-bac-ai.jpg";
+const GRADE10_PHASES: Record<number, string> = Object.fromEntries(
+  grade10Phases.map(item => [item.id, item.en]),
+);
+
 const text = {
-  back: "Back to home",
-  title: "Your learning space",
-  sub: "Your course code unlocks the lessons",
+  back: "العودة للرئيسية",
+  title: "مساحة التعلم",
+  sub: "كود الكورس يفتح لك الدروس والمنهج كامل",
   placeholder: "IDA-XXXXXXXX",
-  unlock: "Unlock course",
-  invalid: "That code is incorrect or inactive. Check it and try again.",
-  welcome: "Welcome",
-  sessions: "sessions",
-  coreTrack: "Core Python track",
-  problemTrack: "Problem Solving track",
-  coreSub: "From print() to functions",
-  problemSub: "Applied challenges for the final month",
-  roadmap: "Five-month roadmap",
-  curriculum: "Curriculum map",
-  progress: "Your progress",
-  phase: "Phase",
-  lesson: "Session",
-  read: "Lesson guide",
-  topics: "Key ideas",
-  example: "Try the example",
-  run: "Run example",
-  copied: "Code copied",
-  copy: "Copy code",
-  mission: "Your mission",
-  complete: "Mark session complete",
-  completed: "session completed",
-  quiz: "Check your understanding",
-  submitQuiz: "Show my result",
-  resetQuiz: "Reset quiz",
-  correct: "Correct answer",
-  tryAgain: "Read the guide and try again",
-  signOut: "Sign out",
-  noPython: "Python is not enrolled for this student yet.",
-  tip: "Coach tip",
-  show: "Show explanation",
-  hide: "Hide explanation",
+  unlock: "فتح الكورس",
+  invalid: "هذا الكود غير صحيح أو غير مفعّل. تأكد منه وجرّب مرة أخرى.",
+  welcome: "أهلًا",
+  sessions: "جلسة",
+  coreTrack: "مسار أساسيات Python",
+  problemTrack: "مسار حل المشكلات",
+  coreSub: "من print() إلى الدوال",
+  problemSub: "تحديات تطبيقية للشهر الأخير",
+  roadmap: "خريطة الخمسة أشهر",
+  curriculum: "خريطة المنهج",
+  progress: "تقدمك",
+  phase: "المرحلة",
+  lesson: "الجلسة",
+  read: "دليل الدرس",
+  topics: "الأفكار الأساسية",
+  example: "جرّب المثال",
+  run: "تشغيل المثال",
+  copied: "تم نسخ الكود",
+  copy: "نسخ الكود",
+  mission: "مهمتك",
+  complete: "علّم الجلسة كمكتملة",
+  completed: "الجلسة مكتملة",
+  quiz: "اختبر فهمك",
+  submitQuiz: "أظهر نتيجتي",
+  resetQuiz: "إعادة الاختبار",
+  correct: "إجابة صحيحة",
+  tryAgain: "اقرأ الشرح وحاول مرة أخرى",
+  signOut: "تسجيل الخروج",
+  noPython: "كورس Python غير مسجّل لهذا الطالب بعد.",
+  tip: "نصيحة المدرّب",
+  show: "إظهار الشرح",
+  hide: "إخفاء الشرح",
 };
 
 export default function StudentPortal() {
-  useDocumentLocale("en", "ltr");
   const [code, setCode] = useState("");
   const [submitted, setSubmitted] = useState(false);
   const [track, setTrack] = useState<Track>("core");
   const [activePhase, setActivePhase] = useState(1);
   const [activeLessonId, setActiveLessonId] = useState("s0");
+  const [grade10Track, setGrade10Track] = useState<Grade10Track | null>(null);
+  const [platformLessonId, setPlatformLessonId] = useState("g10p-1");
+  const [platformShowQuestions, setPlatformShowQuestions] = useState(false);
+  const [platformQuestionLesson, setPlatformQuestionLesson] = useState(1);
   const [completedLessons, setCompletedLessons] = useState<string[]>([]);
   const progressLoadedFor = useRef<string | null>(null);
   const [openSections, setOpenSections] = useState<number[]>([0, 1, 2]);
@@ -144,9 +190,9 @@ export default function StudentPortal() {
   const [quizAnswers, setQuizAnswers] = useState<Record<number, number>>({});
   const [quizSubmitted, setQuizSubmitted] = useState(false);
   const [quizResult, setQuizResult] = useState<{ lessonId: string; score: number; total: number } | null>(null);
-  const [portalView, setPortalView] = useState<"curriculum" | "performance">(
-    "curriculum",
-  );
+  const [portalView, setPortalView] = useState<
+    "curriculum" | "performance" | "assignments"
+  >("curriculum");
   const [signedOut, setSignedOut] = useState(false);
   const { theme, toggleTheme } = useTheme();
   const query = trpc.portal.byCode.useQuery(
@@ -179,6 +225,7 @@ export default function StudentPortal() {
   });
   const completeLesson = trpc.portal.setLessonComplete.useMutation();
   const submitQuizMutation = trpc.portal.submitQuiz.useMutation();
+  const grade10Progress = useGrade10Progress(student?.accessCode ?? null);
   const enrolledCourses = useMemo(() => student?.courses ?? [], [student]);
   const enrolledCount = enrolledCourses.length;
   // Single course â†’ open directly. Multiple courses â†’ chooser until one is picked.
@@ -186,18 +233,48 @@ export default function StudentPortal() {
   const effectiveCourse = selectedCourse ?? autoCourse;
   const showChooser = Boolean(student) && enrolledCount > 1 && !selectedCourse;
   const isScratch = effectiveCourse === "Scratch";
+  const isGrade10 = effectiveCourse === "Grade10";
   const courseName = effectiveCourse ?? "Python";
-  const curriculumLessons = isScratch ? allScratchLessons : allPythonLessons;
+  // Lesson material stays English LTR for Python/Scratch; only Grade10 is
+  // authored in Arabic and reads right-to-left.
+  const contentDir = isGrade10 ? "rtl" : "ltr";
+  // Every portal interface is Arabic and right-to-left, including courses whose
+  // lesson material is written in English.
+  useDocumentLocale("ar", "rtl");
+  const curriculumLessons = isScratch
+    ? allScratchLessons
+    : isGrade10
+      ? allGrade10Lessons
+      : allPythonLessons;
   const curriculumCoreLessons = isScratch
     ? allScratchLessons.filter(lesson => lesson.kind === "core")
-    : coreLessons;
+    : isGrade10
+      ? allGrade10Lessons
+      : coreLessons;
   const curriculumProblemLessons = isScratch
     ? allScratchLessons.filter(lesson => lesson.kind === "problem")
-    : problemSolvingLessons;
+    : isGrade10
+      ? allGrade10Lessons
+      : problemSolvingLessons;
+  // Grade10 has two independent tracks; completion ids from both tracks are
+  // kept together in the account/localStorage list so switching tracks never
+  // drops either track's progress.
+  const grade10AllLessonIds = useMemo(
+    () =>
+      [
+        ...allGrade10Lessons.map(lesson => lesson.id),
+        ...allGrade10PlatformLessons.map(lesson => lesson.id),
+      ],
+    [],
+  );
+  const courseProgressLessonIds = useMemo(
+    () => (isGrade10 ? grade10AllLessonIds : curriculumLessons.map(lesson => lesson.id)),
+    [isGrade10, grade10AllLessonIds, curriculumLessons],
+  );
   useEffect(() => {
     if (!student) return;
-    // Web has its own component and cache key; Python/Scratch own this one.
-    if (courseName !== "Python" && courseName !== "Scratch") return;
+    // Web has its own component and cache key; Python/Scratch/Grade10 own this one.
+    if (courseName !== "Python" && courseName !== "Scratch" && courseName !== "Grade10") return;
     const courseKey = `idev-progress-${student.accessCode}-${courseName}`;
     const loadKey = `${student.accessCode}-${courseName}`;
     if (!learning.data && progressLoadedFor.current !== loadKey) {
@@ -221,9 +298,7 @@ export default function StudentPortal() {
               ? parsed.filter((x): x is string => typeof x === "string")
               : [];
             // ÙÙ„ØªØ±Ø© Ø¹Ù„Ù‰ Ø¯Ø±ÙˆØ³ Ø§Ù„ÙƒÙˆØ±Ø³ Ø§Ù„Ø­Ø§Ù„ÙŠ ÙÙ‚Ø·
-            const validIds = new Set(
-              curriculumLessons.map(lesson => lesson.id)
-            );
+            const validIds = new Set(courseProgressLessonIds);
             setCompletedLessons(list.filter(id => validIds.has(id)));
           } else {
             setCompletedLessons([]);
@@ -242,21 +317,68 @@ export default function StudentPortal() {
   }, [student, completedLessons, courseName, learning.data]);
   useEffect(() => {
     if (!student || !learning.data) return;
-    if (courseName !== "Python" && courseName !== "Scratch") return;
-    const ids = new Set(curriculumLessons.map(lesson => lesson.id));
+    if (courseName !== "Python" && courseName !== "Scratch" && courseName !== "Grade10") return;
+    const ids = new Set(courseProgressLessonIds);
     setCompletedLessons(
       learning.data.completed
         .filter(item => item.course === courseName && ids.has(item.lessonId))
         .map(item => item.lessonId),
     );
-  }, [student, courseName, curriculumLessons, learning.data]);
+  }, [student, courseName, courseProgressLessonIds, learning.data]);
+  // Every Grade10 visit starts on the clear school/platform chooser; choosing
+  // another course also resets the chooser for the next Grade10 entry.
+  useEffect(() => {
+    setGrade10Track(null);
+    setPlatformLessonId("g10p-1");
+    setPlatformShowQuestions(false);
+    setPlatformQuestionLesson(1);
+  }, [student?.id]);
+  useEffect(() => {
+    if (effectiveCourse !== "Grade10") {
+      setGrade10Track(null);
+    }
+  }, [effectiveCourse]);
   const journey =
     portalView === "performance"
-      ? "My performance"
-      : showChooser
-        ? "Choose your course"
-        : `Your ${courseName} journey`;
-  const phases = isScratch ? scratchPhases : curriculumPhases;
+      ? "أدائي"
+      : portalView === "assignments"
+        ? "واجباتي"
+        : showChooser
+        ? "اختر كورسك"
+        : isGrade10
+          ? grade10Track === null
+            ? "اختر منهجك في أولى بكالوريا"
+            : "رحلتك في أولى بكالوريا"
+          : `رحلتك في ${courseName}`;
+  const phases = isScratch
+    ? scratchPhases
+    : isGrade10
+      ? [...grade10Phases, QUESTION_BANK_PHASE]
+      : curriculumPhases;
+  // The Baccalaureate roadmap ends with the booklet's interactive assessment
+  // banks and quick-training questions (per-question progress is local to the
+  // student's access code while lesson completion stays on the account).
+  const grade10LessonsDone =
+    isGrade10 && areAllGrade10LessonsComplete(completedLessons);
+  const bankMode =
+    isGrade10 && activePhase === QUESTION_BANK_PHASE.id && grade10LessonsDone;
+  const [activeBankWeek, setActiveBankWeek] = useState(1);
+  const [bankClosedParts, setBankClosedParts] = useState<number[]>([]);
+  const activeQuick = isGrade10 && activeBankWeek === 0;
+  const activeBank = activeQuick
+    ? null
+    : questionBank.find(group => group.id === activeBankWeek) ?? questionBank[0];
+  const activeWeekQuestions = activeQuick
+    ? quickTrainingQuestions
+    : activeBank?.parts.flatMap(part => part.questions) ?? [];
+  const activeWeekProgress = summarizeGrade10Progress(
+    activeWeekQuestions,
+    grade10Progress.state.records,
+  );
+  const quickProgress = summarizeGrade10Progress(
+    quickTrainingQuestions,
+    grade10Progress.state.records,
+  );
   const visibleLessons = useMemo(
     () =>
       curriculumLessons.filter(
@@ -268,6 +390,9 @@ export default function StudentPortal() {
     curriculumLessons.find(lesson => lesson.id === activeLessonId) ||
     curriculumCoreLessons[0] ||
     curriculumLessons[0];
+  const selectedGrade10Lesson = isGrade10
+    ? (selectedLesson as Grade10Lesson)
+    : null;
   const validCompletedLessons = useMemo(() => {
     const validIds = new Set(curriculumLessons.map(lesson => lesson.id));
     return completedLessons.filter(id => validIds.has(id));
@@ -319,6 +444,10 @@ export default function StudentPortal() {
     setSubmitted(false);
     setCode("");
     setSelectedCourse(null);
+    setGrade10Track(null);
+    setPlatformLessonId("g10p-1");
+    setPlatformShowQuestions(false);
+    setPlatformQuestionLesson(1);
     setPortalView("curriculum");
     await sessionQuery.refetch();
     // The gate renders from `signedOut`; no full reload is needed. Keep the URL
@@ -326,7 +455,11 @@ export default function StudentPortal() {
     window.history.replaceState(null, "", "/student");
   };
   const chooseTrack = (nextTrack: Track) => {
-    const pool = isScratch ? allScratchLessons : allPythonLessons;
+    const pool = isScratch
+      ? allScratchLessons
+      : isGrade10
+        ? allGrade10Lessons
+        : allPythonLessons;
     const corePool = pool.filter(lesson => lesson.kind === "core");
     const problemPool = pool.filter(lesson => lesson.kind === "problem");
     const targetPool = nextTrack === "core" ? corePool : problemPool;
@@ -340,9 +473,28 @@ export default function StudentPortal() {
     setQuizAnswers({});
     setQuizSubmitted(false);
   };
+  const chooseGrade10Track = (nextTrack: Grade10Track) => {
+    setGrade10Track(nextTrack);
+    if (
+      nextTrack === "platform" &&
+      !allGrade10PlatformLessons.some(lesson => lesson.id === platformLessonId)
+    ) {
+      setPlatformLessonId(allGrade10PlatformLessons[0]!.id);
+    }
+  };
   const choosePhase = (phaseId: number) => {
-    const pool = isScratch ? allScratchLessons : allPythonLessons;
-    const nextTrack: Track = !isScratch && phaseId >= 4 ? "problem" : "core";
+    if (isGrade10 && phaseId === QUESTION_BANK_PHASE.id && !grade10LessonsDone) {
+      toast.error("أكمل جميع الدروس أولًا لفتح قسم الأسئلة");
+      return;
+    }
+    const pool = isScratch
+      ? allScratchLessons
+      : isGrade10
+        ? allGrade10Lessons
+        : allPythonLessons;
+    // Only the Python course splits into a second track for the later phases.
+    const nextTrack: Track =
+      !isScratch && !isGrade10 && phaseId >= 4 ? "problem" : "core";
     const first =
       pool.find(
         lesson => lesson.phase === phaseId && lesson.kind === nextTrack
@@ -371,54 +523,68 @@ export default function StudentPortal() {
     toast.success(text.copied);
   };
   const runExample = () =>
-    toast.success("Example ready to try in your Python editor");
-  const toggleComplete = async () => {
-    const isDone = completedLessons.includes(selectedLesson.id);
+    toast.success("المثال جاهز للتجربة في محرر Python");
+  const toggleLessonCompletion = async (lessonId: string) => {
+    const isDone = completedLessons.includes(lessonId);
     try {
       await completeLesson.mutateAsync({
-        course: courseName as "Scratch" | "Web" | "Python",
-        lessonId: selectedLesson.id,
+        course: courseName as "Scratch" | "Web" | "Python" | "Grade10",
+        lessonId,
         completed: !isDone,
       });
       setCompletedLessons(current =>
         isDone
-          ? current.filter(id => id !== selectedLesson.id)
-          : [...current, selectedLesson.id]
+          ? current.filter(id => id !== lessonId)
+          : current.includes(lessonId)
+            ? current
+            : [...current, lessonId]
       );
       toast.success(
-        isDone ? "Session marked active" : "Great job! Session completed"
+        isDone ? "أُعيدت الجلسة إلى قيد التعلم" : "أحسنت! اكتملت الجلسة",
       );
       void learning.refetch();
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : "Your progress could not be saved",
+        error instanceof Error ? error.message : "تعذّر حفظ تقدمك. جرّب مرة أخرى.",
       );
     }
   };
+  const toggleComplete = () => toggleLessonCompletion(selectedLesson.id);
 
   return (
     <div
-      dir="ltr"
-      lang="en"
+      dir="rtl"
+      lang="ar"
       className="min-h-screen bg-background text-foreground"
     >
-      <header className="mx-auto mb-8 flex max-w-7xl flex-wrap items-center justify-between gap-x-4 gap-y-3 px-4 py-4 sm:px-5 sm:py-5 lg:px-8">
-        <Link href="/" className="flex min-w-0 items-center gap-2 sm:gap-3">
-          <span className="flex h-11 w-11 items-center justify-center overflow-hidden rounded-full bg-white ring-2 ring-primary/20">
+      <header className="mx-auto mb-6 flex max-w-7xl flex-nowrap items-center justify-between gap-2 px-3 py-3 sm:mb-8 sm:gap-4 sm:px-5 sm:py-5 lg:px-8">
+        <Link href="/" className="flex min-h-11 shrink-0 items-center gap-2 sm:gap-3">
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full bg-white ring-2 ring-primary/20">
             <img
               src="https://res.cloudinary.com/alhiemg0/image/upload/f_auto,q_auto/logo.png"
               alt="iDeveloper"
               className="h-full w-full object-cover"
             />
           </span>
-          <span className="max-w-[8rem] text-[11px] font-semibold leading-4 sm:max-w-[16rem] sm:text-sm sm:leading-5">
-            Coding &amp; Robotics Academy for Kids
+          <span className="hidden whitespace-nowrap text-sm font-semibold leading-5 sm:inline">
+            أكاديمية البرمجة والروبوتات للأطفال
           </span>
         </Link>
-        <div className="flex items-center gap-3">
+        <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+          {student ? (
+            <Button
+              variant="outline"
+              size="sm"
+              className="rounded-full px-3 text-xs sm:hidden"
+              disabled={logout.isPending}
+              onClick={signOut}
+            >
+              {text.signOut}
+            </Button>
+          ) : null}
           <Link
             href="/"
-            className="rounded-full border border-border bg-card/70 px-3 py-1.5 text-xs font-semibold text-muted-foreground transition hover:border-primary/40 hover:text-foreground sm:px-4 sm:py-2 sm:text-sm"
+            className="inline-flex min-h-11 items-center rounded-full border border-border bg-card/70 px-3 py-2 text-xs font-semibold text-muted-foreground transition hover:border-primary/40 hover:text-foreground sm:px-4 sm:text-sm"
           >
             {text.back}
           </Link>
@@ -427,7 +593,7 @@ export default function StudentPortal() {
               variant="ghost"
               size="icon"
               onClick={toggleTheme}
-              aria-label="Toggle dark mode"
+              aria-label="تبديل الوضع الليلي"
             >
               {theme === "dark" ? (
                 <Sun className="h-4 w-4" />
@@ -441,20 +607,29 @@ export default function StudentPortal() {
 
       {sessionQuery.isLoading && !student ? (
         <main className="mx-auto flex min-h-[calc(100vh-90px)] max-w-7xl items-center justify-center px-5 pb-16 lg:px-8">
-          <p className="text-sm text-muted-foreground">
-            Restoring your session…
-          </p>
+          <div className="w-full max-w-5xl space-y-4" role="status" aria-live="polite">
+            <div className="mx-auto h-8 w-2/3 animate-pulse rounded-xl bg-muted" />
+            <div className="mx-auto h-4 w-1/2 animate-pulse rounded-xl bg-muted" />
+            <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+              {[0, 1, 2, 3].map(item => (
+                <div key={item} className="h-28 animate-pulse rounded-[1.5rem] bg-muted" />
+              ))}
+            </div>
+            <div className="mx-auto h-40 max-w-xl animate-pulse rounded-[2rem] bg-muted" />
+            <p className="text-center text-sm text-muted-foreground">
+              جارٍ استعادة جلستك…
+            </p>
+          </div>
         </main>
       ) : !student ? (
         <main className="mx-auto flex min-h-[calc(100vh-90px)] max-w-7xl items-center px-5 pb-16 lg:px-8">
           <div className="w-full">
             <div className="mx-auto max-w-3xl text-center">
               <h1 className="mt-5 text-4xl font-bold tracking-tight md:text-6xl">
-                Choose your course and start your journey
+                اختر كورسك وابدأ رحلتك
               </h1>
               <p className="mx-auto mt-5 max-w-2xl text-lg leading-8 text-muted-foreground">
-                Use the course code you have to unlock all lessons and the full
-                curriculum.
+                استخدم كود الكورس لفتح كل الدروس والمنهج كامل.
               </p>
             </div>
             <div className="mx-auto mt-10 grid max-w-5xl gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -473,7 +648,7 @@ export default function StudentPortal() {
                       {course.description}
                     </p>
                     <div className="mt-6 text-xs font-semibold text-muted-foreground">
-                      Details appear after you enter the code
+                      تظهر التفاصيل بعد إدخال الكود
                     </div>
                   </div>
                 );
@@ -484,14 +659,14 @@ export default function StudentPortal() {
                 <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-primary/10 text-primary">
                   <LockKeyhole className="h-6 w-6" />
                 </div>
-                <h2 className="mt-4 text-2xl font-bold">Student login</h2>
+                <h2 className="mt-4 text-2xl font-bold">دخول الطالب</h2>
                 <p className="mt-2 text-sm text-muted-foreground">{text.sub}</p>
                 <form onSubmit={submit} className="mt-5 space-y-3">
                   <Label
                     htmlFor="student-access-code"
                     className="mb-1 block text-start text-sm font-medium"
                   >
-                    Student access code
+                    كود دخول الطالب
                   </Label>
                   <Input
                     id="student-access-code"
@@ -522,10 +697,10 @@ export default function StudentPortal() {
         </main>
       ) : (
         <main className="mx-auto max-w-7xl px-5 pb-20 pt-8 lg:px-8">
-          <div className="mb-8 flex flex-col justify-between gap-5 md:flex-row md:items-end">
+          <div className="mb-6 flex flex-col justify-between gap-5 sm:mb-8 md:flex-row md:items-end">
             <div>
               <div className="text-sm font-semibold text-primary">
-                {text.welcome}, {student.name}
+                {text.welcome}، <bdi>{student.name}</bdi>
               </div>
               <h1 className="mt-3 break-words text-4xl font-bold tracking-tight md:text-6xl">
                 {journey}
@@ -533,33 +708,43 @@ export default function StudentPortal() {
             </div>
             <Button
               variant="outline"
-              className="rounded-full"
+              className="hidden rounded-full sm:inline-flex"
               disabled={logout.isPending}
               onClick={signOut}
             >
               {text.signOut}
             </Button>
           </div>
-          <div className="mb-6 flex flex-wrap gap-2 rounded-2xl border border-border bg-card/60 p-2">
+          <div className="mb-6 grid grid-cols-3 gap-2 rounded-2xl border border-border bg-card/60 p-2">
             <Button
               variant={portalView === "curriculum" ? "default" : "ghost"}
-              className="rounded-xl"
+              className="h-11 w-full gap-1 rounded-xl px-1 text-xs sm:gap-2 sm:px-3 sm:text-sm"
               onClick={() => setPortalView("curriculum")}
             >
-              <BookOpen className="me-2 h-4 w-4" />
-              My learning
+              <BookOpen className="h-4 w-4 shrink-0" />
+              مساحة التعلم
             </Button>
             <Button
               variant={portalView === "performance" ? "default" : "ghost"}
-              className="rounded-xl"
+              className="h-11 w-full gap-1 rounded-xl px-1 text-xs sm:gap-2 sm:px-3 sm:text-sm"
               onClick={() => setPortalView("performance")}
             >
-              <BarChart3 className="me-2 h-4 w-4" />
-              My performance
+              <BarChart3 className="h-4 w-4 shrink-0" />
+              أدائي
+            </Button>
+            <Button
+              variant={portalView === "assignments" ? "default" : "ghost"}
+              className="h-11 w-full gap-1 rounded-xl px-1 text-xs sm:gap-2 sm:px-3 sm:text-sm"
+              onClick={() => setPortalView("assignments")}
+            >
+              <FileText className="h-4 w-4 shrink-0" />
+              واجباتي
             </Button>
           </div>
           {portalView === "performance" ? (
             <StudentPerformanceSection />
+          ) : portalView === "assignments" ? (
+            <StudentAssignments course={effectiveCourse} />
           ) : (
             <>
           {enrolledCount > 1 && selectedCourse && (
@@ -579,7 +764,7 @@ export default function StudentPortal() {
                 className="rounded-full"
                 onClick={() => setSelectedCourse(null)}
               >
-                All courses
+                كل الكورسات
               </Button>
             </div>
           )}
@@ -595,7 +780,6 @@ export default function StudentPortal() {
                     <button
                       key={course.name}
                       type="button"
-                      dir="ltr"
                       onClick={() => setSelectedCourse(course.name)}
                       className={`group rounded-[1.75rem] border border-border bg-gradient-to-br ${course.color} p-6 text-start transition hover:-translate-y-1 hover:border-primary/40 hover:shadow-xl`}
                     >
@@ -607,19 +791,59 @@ export default function StudentPortal() {
                         {course.description}
                       </p>
                       <div className="mt-6 inline-flex items-center gap-2 text-sm font-semibold text-primary">
-                        Open course
-                        <ArrowRight className="h-4 w-4 transition group-hover:translate-x-1" />
+                        افتح الكورس
+                        <ArrowRight className="h-4 w-4 transition group-hover:-translate-x-1" />
                       </div>
                     </button>
                   );
                 })}
             </div>
           )}
-          {!showChooser && student ? <StudentAssignments course={effectiveCourse} /> : null}
           {(student.courses?.includes("Python") ||
-            student.courses?.includes("Scratch")) &&
-          (effectiveCourse === "Python" || effectiveCourse === "Scratch") ? (
+            student.courses?.includes("Scratch") ||
+            student.courses?.includes("Grade10")) &&
+          (effectiveCourse === "Python" ||
+            effectiveCourse === "Scratch" ||
+            effectiveCourse === "Grade10") ? (
             <>
+              {isGrade10 && grade10Track === null && (
+                <div id="python-course" className="scroll-mt-6">
+                  <Grade10TrackChooser
+                    schoolCompleted={validCompletedLessons.length}
+                    platformCompleted={completedPlatformLessonCount(
+                      completedLessons,
+                    )}
+                    onChoose={chooseGrade10Track}
+                  />
+                </div>
+              )}
+              {isGrade10 && grade10Track !== null && (
+                <Grade10TrackSwitcher
+                  track={grade10Track}
+                  onChange={chooseGrade10Track}
+                  schoolCompleted={validCompletedLessons.length}
+                  platformCompleted={completedPlatformLessonCount(
+                    completedLessons,
+                  )}
+                />
+              )}
+              {isGrade10 && grade10Track === "platform" && (
+                <div id="python-course" className="scroll-mt-6">
+                  <Grade10PlatformPortal
+                    accessCode={student.accessCode}
+                    completedLessonIds={completedLessons}
+                    onToggleLessonComplete={toggleLessonCompletion}
+                    completePending={completeLesson.isPending}
+                    selectedLessonId={platformLessonId}
+                    onSelectLesson={setPlatformLessonId}
+                    showQuestions={platformShowQuestions}
+                    onShowQuestionsChange={setPlatformShowQuestions}
+                    questionLessonNumber={platformQuestionLesson}
+                    onQuestionLessonNumberChange={setPlatformQuestionLesson}
+                  />
+                </div>
+              )}
+              {(!isGrade10 || grade10Track === "school") && (
               <div id="python-course" className="scroll-mt-6">
                 <div className="grid gap-4">
                   <Card className="overflow-hidden rounded-[2rem] border-primary/20 bg-gradient-to-br from-primary/15 via-card to-card">
@@ -627,12 +851,14 @@ export default function StudentPortal() {
                       <div className="flex items-start justify-between gap-4">
                         <div>
                           <h2 className="text-2xl font-bold sm:text-3xl">
-                            {text.curriculum}
+                            {isGrade10 ? "خريطة المنهج" : text.curriculum}
                           </h2>
                           <p className="mt-2 max-w-xl text-sm text-muted-foreground sm:text-base">
-                            {isScratch
-                              ? "A three-month journey through games, from your first step to the final challenge."
-                              : "A five-month journey from the basics to problem solving."}
+                            {isGrade10
+                              ? "أولى بكالوريا — البرمجة والذكاء الاصطناعي: مراجعة شاملة للفصل الدراسي الأول بشرح مبسّط ونصوص الكتاب للحفظ."
+                              : isScratch
+                                ? "رحلة أربعة أشهر عبر الألعاب، من أول خطوة إلى التحدي الأخير."
+                                : "رحلة خمسة أشهر من الأساسيات إلى حل المشكلات."}
                           </p>
                         </div>
                         {isScratch ? (
@@ -643,6 +869,10 @@ export default function StudentPortal() {
                               className="h-16 w-16 object-contain p-1"
                             />
                           </div>
+                        ) : isGrade10 ? (
+                          <div className="hidden rounded-2xl bg-primary/10 p-4 text-primary sm:block">
+                            <GraduationCap className="h-7 w-7" />
+                          </div>
                         ) : (
                           <div className="hidden rounded-2xl bg-primary/10 p-4 text-primary sm:block">
                             <Trophy className="h-7 w-7" />
@@ -650,23 +880,23 @@ export default function StudentPortal() {
                         )}
                       </div>
                       <div className="mt-7 flex items-center justify-between text-sm sm:text-base">
-                        <span>{text.progress}</span>
+                        <span>{isGrade10 ? "تقدمك" : text.progress}</span>
                         <b>{completionPercent}%</b>
                       </div>
                       <Progress
                         value={completionPercent}
                         className="mt-2 h-3"
                       />
-                      <p className="mt-2 text-[11px] leading-5 text-muted-foreground">
-                        This bar is based on lesson checkmarks saved in this
-                        browser, not on coach evaluations. Official progress
-                        appears under “My performance”.
+                      <p className="mt-2 text-[13px] leading-6 text-muted-foreground">
+                        شريط التقدم محفوظ في حسابك على الخادم ويُحدَّث تلقائيًا، وليس تقييمًا من المدرّب. التقدم الرسمي يظهر في «أدائي».
                       </p>
-                      <CertificateClaim
-                        studentName={student.name}
-                        courseName={courseName}
-                        complete={completionPercent === 100}
-                      />
+                      {!isGrade10 && (
+                        <CertificateClaim
+                          studentName={student.name}
+                          courseName={courseName}
+                          complete={completionPercent === 100}
+                        />
+                      )}
                     </CardContent>
                   </Card>
                 </div>
@@ -676,37 +906,132 @@ export default function StudentPortal() {
                       <div className="mb-4 flex items-center justify-between">
                         <div className="flex items-center gap-2 text-sm font-semibold sm:text-base">
                           <Map className="h-4 w-4 text-primary" />
-                          {isScratch ? "Three-month roadmap" : text.roadmap}
+                          {isGrade10
+                            ? "خريطة المراحل"
+                            : isScratch
+                              ? "خريطة الأربعة أشهر"
+                              : text.roadmap}
                         </div>
                         <span className="text-xs text-muted-foreground sm:text-sm">
-                          {phases.length} phases
+                          {isGrade10
+                            ? `${grade10Phases.length} وحدات + بنك أسئلة`
+                            : `${phases.length} مراحل`}
                         </span>
                       </div>
                       <div className="space-y-2">
-                        {phases.map(item => (
-                          <button
-                            key={item.id}
-                            type="button"
-                            onClick={() => choosePhase(item.id)}
-                            className={`w-full rounded-xl border p-3 text-start transition ${activePhase === item.id ? "border-primary bg-primary/10" : "border-border/70 hover:border-primary/40"}`}
-                          >
-                            <div className="flex items-center justify-between">
-                              <span className="text-xs text-muted-foreground sm:text-sm">{`Month ${item.month}`}</span>
-                              <span
-                                className={`h-2 w-2 rounded-full bg-gradient-to-r ${item.color}`}
-                              />
-                            </div>
-                            <div className="mt-1 text-sm font-bold sm:text-base">{item.en}</div>
-                            <div className="mt-1 text-xs text-muted-foreground sm:text-sm">
-                              {item.meta}
-                            </div>
-                          </button>
-                        ))}
+                        {phases.map(item => {
+                          const questionsLocked =
+                            isGrade10 &&
+                            item.id === QUESTION_BANK_PHASE.id &&
+                            !grade10LessonsDone;
+                          return (
+                            <button
+                              key={item.id}
+                              type="button"
+                              disabled={questionsLocked}
+                              aria-disabled={questionsLocked || undefined}
+                              title={
+                                questionsLocked
+                                  ? "أكمل جميع الدروس أولًا لفتح قسم الأسئلة"
+                                  : undefined
+                              }
+                              onClick={() => choosePhase(item.id)}
+                              className={`w-full rounded-xl border p-3 text-start transition ${questionsLocked ? "cursor-not-allowed border-border/50 opacity-70" : activePhase === item.id ? "border-primary bg-primary/10" : "border-border/70 hover:border-primary/40"}`}
+                            >
+                              <div className="flex items-center justify-between">
+                                <span className="text-xs text-muted-foreground sm:text-sm">
+                                  {isGrade10
+                                    ? item.id === QUESTION_BANK_PHASE.id
+                                      ? "الأسئلة"
+                                      : `الوحدة ${("textbookUnit" in item ? item.textbookUnit : null) ?? item.id}`
+                                    : `الشهر ${item.month}`}
+                                </span>
+                                {questionsLocked ? (
+                                  <LockKeyhole className="h-3.5 w-3.5 text-muted-foreground" />
+                                ) : (
+                                  <span
+                                    className={`h-2 w-2 rounded-full bg-gradient-to-r ${item.color}`}
+                                  />
+                                )}
+                              </div>
+                              <div
+                                dir={contentDir}
+                                className="mt-1 text-sm font-bold sm:text-base"
+                              >
+                                {item.en}
+                              </div>
+                              <div className="mt-1 text-xs text-muted-foreground sm:text-sm">
+                                {questionsLocked ? (
+                                  `أكمل الدروس (${validCompletedLessons.length}/${allGrade10Lessons.length}) لفتح الأسئلة`
+                                ) : (
+                                  <ArabicPhaseMeta meta={item.meta} />
+                                )}
+                              </div>
+                            </button>
+                          );
+                        })}
                       </div>
                     </div>
+                    {bankMode ? (
+                      <div className="rounded-2xl border border-border bg-card p-4">
+                        <div className="mb-3 text-sm font-semibold sm:text-base">
+                          بنك التقييمات والتدريب
+                        </div>
+                        <div className="space-y-2">
+                          {questionBank.map(group => {
+                            const groupQuestions = group.parts.flatMap(
+                              part => part.questions,
+                            );
+                            const groupProgress = summarizeGrade10Progress(
+                              groupQuestions,
+                              grade10Progress.state.records,
+                            );
+                            return (
+                              <button
+                                key={group.id}
+                                type="button"
+                                aria-current={
+                                  activeBankWeek === group.id ? "page" : undefined
+                                }
+                                onClick={() => setActiveBankWeek(group.id)}
+                                className={`w-full rounded-xl border p-3 text-start transition ${activeBankWeek === group.id ? "border-primary bg-primary/10 shadow-sm" : "border-border/70 hover:border-primary/40"}`}
+                              >
+                                <div className="text-sm font-bold leading-6">
+                                  {sanitizeGrade10DisplayText(group.title)}
+                                </div>
+                                <div className="mt-1 flex flex-wrap justify-between gap-2 text-xs text-muted-foreground">
+                                  <span>
+                                    {`${group.parts.length} أجزاء · ${groupQuestions.length} سؤالًا`}
+                                  </span>
+                                  <span>{`${groupProgress.answered}/${groupProgress.total} · ${groupProgress.percent}%`}</span>
+                                </div>
+                              </button>
+                            );
+                          })}
+                          <button
+                            type="button"
+                            aria-current={
+                              activeBankWeek === 0 ? "page" : undefined
+                            }
+                            onClick={() => setActiveBankWeek(0)}
+                            className={`w-full rounded-xl border p-3 text-start transition ${activeBankWeek === 0 ? "border-primary bg-primary/10 shadow-sm" : "border-border/70 hover:border-primary/40"}`}
+                          >
+                            <div className="text-sm font-bold leading-6">
+                              تدريب إضافي سريع — سؤال لكل درس
+                            </div>
+                            <div className="mt-1 flex flex-wrap justify-between gap-2 text-xs text-muted-foreground">
+                              <span>
+                                {`${quickProgress.total} سؤالًا`}
+                              </span>
+                              <span>{`${quickProgress.answered}/${quickProgress.total} · ${quickProgress.percent}%`}</span>
+                            </div>
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
                     <div className="rounded-2xl border border-border bg-card p-4">
                       <div className="mb-3 text-sm font-semibold sm:text-base">
-                        {text.phase} {activePhase}
+                        {`${text.phase} ${activePhase}`}
                       </div>
                       <div className="space-y-2">
                         {visibleLessons.map(lesson => (
@@ -727,7 +1052,10 @@ export default function StudentPortal() {
                                   <Sparkles className="h-5 w-5" />
                                 </MarkMini>
                               ) : (
-                                <LessonMini logo={PYTHON_LOGO} alt="Python" />
+                                <LessonMini
+                                  logo={isGrade10 ? GRADE10_HERO : PYTHON_LOGO}
+                                  alt={isGrade10 ? "أولى بكالوريا" : "Python"}
+                                />
                               )}
                               <div className="min-w-0 flex-1">
                                 <div className="flex items-center justify-between gap-2">
@@ -738,63 +1066,145 @@ export default function StudentPortal() {
                                     className={`h-4 w-4 shrink-0 ${completedLessons.includes(lesson.id) ? "text-emerald-500" : "text-muted-foreground"}`}
                                   />
                                 </div>
-                                <div className="mt-1 truncate text-sm font-bold sm:text-base">
-                                  {lesson.title}
+                                <div
+                                  dir={contentDir}
+                                  className="mt-1 truncate text-start text-sm font-bold sm:text-base"
+                                >
+                                  {isGrade10
+                                    ? sanitizeGrade10DisplayText(lesson.title)
+                                    : lesson.title}
                                 </div>
                               </div>
                             </div>
-                            <div className="mt-2 line-clamp-2 text-xs text-muted-foreground sm:text-sm">
-                              {lesson.subtitle}
+                            <div
+                              dir={contentDir}
+                              className="mt-2 line-clamp-2 text-start text-xs text-muted-foreground sm:text-sm"
+                            >
+                              {isGrade10
+                                ? sanitizeGrade10DisplayText(
+                                    (lesson as Grade10Lesson).reference,
+                                  )
+                                : lesson.subtitle}
                             </div>
                           </button>
                         ))}
                       </div>
                     </div>
+                    )}
                   </aside>
+                  {!bankMode && (
                   <section id="lesson-detail" className="min-w-0 scroll-mt-6">
                     <Card
                       className={`overflow-hidden rounded-[2rem] border-0 bg-gradient-to-br ${selectedLesson.accent}`}
                     >
                       <CardContent className="p-0">
-                        <div className="border-b border-white/10 bg-card/70 p-7 backdrop-blur md:p-9">
+                        <div className={`border-b border-white/10 bg-card/70 backdrop-blur md:p-9 ${isGrade10 ? "p-4 sm:p-7" : "p-7"}`}>
                           <div className="flex flex-wrap items-center gap-2">
                             <Badge variant="secondary" className="rounded-full">
-                              {selectedLesson.kind === "problem"
-                                ? "Problem Solving"
-                                : isScratch
-                                  ? "Scratch"
-                                  : "Python Core"}
+                              {isGrade10
+                                ? "أولى بكالوريا"
+                                : selectedLesson.kind === "problem"
+                                  ? "حل المشكلات"
+                                  : isScratch
+                                    ? "Scratch"
+                                    : "أساسيات Python"}
                             </Badge>
                             <Badge
                               variant="outline"
                               className="rounded-full"
-                            >{`Month ${selectedLesson.month}`}</Badge>
+                            >
+                              {isGrade10
+                                ? `الوحدة ${selectedGrade10Lesson?.textbookUnit ?? selectedLesson.phase}`
+                                : `الشهر ${selectedLesson.month}`}
+                            </Badge>
                             <Badge variant="outline" className="rounded-full">
-                              {text.lesson} {selectedLesson.number} /{" "}
-                              {curriculumLessons.length}
+                              {text.lesson}{" "}
+                              <bdi dir="ltr" className="inline-block">
+                                {selectedLesson.number} / {curriculumLessons.length}
+                              </bdi>
                             </Badge>
                           </div>
-                          <h2 className="mt-5 break-words text-2xl font-bold sm:text-3xl md:text-5xl">
-                            {selectedLesson.title}
+                          <h2
+                            dir={contentDir}
+                            className="mt-5 break-words text-start text-2xl font-bold sm:text-3xl md:text-5xl"
+                          >
+                            {isGrade10
+                              ? sanitizeGrade10DisplayText(selectedLesson.title)
+                              : selectedLesson.title}
                           </h2>
-                          <p className="mt-3 text-base leading-7 text-muted-foreground sm:text-lg sm:leading-8">
-                            {selectedLesson.subtitle}
-                          </p>
+                          {isGrade10 && selectedGrade10Lesson ? (
+                            <>
+                              {selectedGrade10Lesson.idea ? (
+                                <p
+                                  dir="rtl"
+                                  className="mt-3 max-w-4xl whitespace-pre-line text-start text-base leading-7 text-muted-foreground sm:text-lg sm:leading-8"
+                                >
+                                  {renderGrade10Inline(selectedGrade10Lesson.idea)}
+                                </p>
+                              ) : null}
+                              <div className="mt-3 inline-flex max-w-full items-center gap-2 rounded-full border border-border/70 bg-background/60 px-3 py-1.5 text-xs font-medium text-muted-foreground sm:text-sm">
+                                <BookOpen className="h-3.5 w-3.5 shrink-0" />
+                                <span dir="rtl" className="break-words">
+                                  مرجع الكتاب:{" "}
+                                  {sanitizeGrade10DisplayText(
+                                    selectedGrade10Lesson.reference,
+                                  )}
+                                </span>
+                              </div>
+                            </>
+                          ) : (
+                            <p
+                              dir={contentDir}
+                              className="mt-3 text-start text-base leading-7 text-muted-foreground sm:text-lg sm:leading-8"
+                            >
+                              {selectedLesson.subtitle}
+                            </p>
+                          )}
                           <LessonArt
                             lesson={selectedLesson}
+                            unitNumber={
+                              isGrade10
+                                ? selectedGrade10Lesson?.textbookUnit
+                                : undefined
+                            }
                             total={curriculumLessons.length}
-                            phaseNames={isScratch ? {} : PYTHON_PHASES}
-                            logo={isScratch ? SCRATCH_LOGO : PYTHON_LOGO}
+                            phaseNames={
+                              isScratch
+                                ? {}
+                                : isGrade10
+                                  ? GRADE10_PHASES
+                                  : PYTHON_PHASES
+                            }
+                            logo={
+                              isScratch
+                                ? SCRATCH_LOGO
+                                : isGrade10
+                                  ? GRADE10_HERO
+                                  : PYTHON_LOGO
+                            }
                             mark={
                               !isScratch ? (
                                 <BookOpen className="h-28 w-28" />
                               ) : undefined
                             }
-                            alt={isScratch ? "Scratch" : "Python"}
+                            alt={
+                              isScratch ? "Scratch" : isGrade10 ? "أولى بكالوريا" : "Python"
+                            }
+                            labels={{
+                              session: isGrade10 ? "الدرس" : "الجلسة",
+                              month: isGrade10 ? "الوحدة" : "الشهر",
+                              phase: "المرحلة",
+                            }}
                           />
                         </div>
-                        <div className="space-y-4 p-7 md:p-9">
-                          {selectedLesson.sections.map((section, index) => {
+                        <div className={`space-y-4 md:p-9 ${isGrade10 ? "p-4 sm:p-7" : "p-7"}`}>
+                          {isGrade10 && selectedGrade10Lesson ? (
+                            <Grade10LessonContent
+                              key={selectedGrade10Lesson.id}
+                              lesson={selectedGrade10Lesson}
+                            />
+                          ) : (
+                          selectedLesson.sections.map((section, index) => {
                             const isOpen = openSections.includes(index);
                             return (
                               <div
@@ -803,6 +1213,7 @@ export default function StudentPortal() {
                               >
                                 <button
                                   type="button"
+                                  dir={contentDir}
                                   onClick={() =>
                                     setOpenSections(current =>
                                       isOpen
@@ -816,8 +1227,11 @@ export default function StudentPortal() {
                                     <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary/10 font-mono text-sm text-primary">
                                       {index + 1}
                                     </span>
-                                    <span className="min-w-0 break-words text-lg font-bold">
-                                      {section.title}
+                                    <span
+                                      dir={contentDir}
+                                      className="min-w-0 break-words text-start text-lg font-bold"
+                                    >
+                                      {stripSectionNumberPrefix(section.title)}
                                     </span>
                                   </div>
                                   {isOpen ? (
@@ -828,7 +1242,10 @@ export default function StudentPortal() {
                                 </button>
                                 {isOpen && (
                                   <div className="border-t border-border/70 p-5 pt-4">
-                                    <div className="max-w-3xl space-y-2 break-words">
+                                    <div
+                                      dir={contentDir}
+                                      className="max-w-3xl space-y-2 break-words"
+                                    >
                                       {(section.body ?? "")
                                         .split("\n")
                                         .map((line, li) => {
@@ -861,7 +1278,7 @@ export default function StudentPortal() {
                                                 key={li}
                                                 className="flex gap-2.5 leading-7 text-muted-foreground"
                                               >
-                                                <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/10 font-mono text-[11px] font-bold text-primary">
+                                                <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/10 font-mono text-xs font-bold text-primary">
                                                   {trimmed.slice(0, dot)}
                                                 </span>
                                                 <span>
@@ -923,8 +1340,8 @@ export default function StudentPortal() {
                                         <div>
                                           <div className="mb-2 text-sm font-bold">
                                             {isScratch
-                                              ? "Try yourself"
-                                              : "Try yourself — empty interpreter"}
+                                              ? "جرّب بنفسك"
+                                              : "جرّب بنفسك — محرر فارغ"}
                                           </div>
                                           {isScratch ? (
                                             <ScratchBlocks
@@ -932,7 +1349,7 @@ export default function StudentPortal() {
                                                 section.starterCode ??
                                                 "# Write your code here\n"
                                               }
-                                              label="Try yourself"
+                                              label="جرّب بنفسك"
                                               copyLabel={text.copy} copiedLabel={text.copied}
                                             />
                                           ) : (
@@ -941,7 +1358,7 @@ export default function StudentPortal() {
                                                 section.starterCode ??
                                                 "# Write your code here\n"
                                               }
-                                              exampleLabel="Try yourself — empty interpreter"
+                                              exampleLabel="جرّب بنفسك — محرر فارغ"
                                               runLabel={text.run}
                                               copyLabel={text.copy} copiedLabel={text.copied}
                                             />
@@ -950,18 +1367,18 @@ export default function StudentPortal() {
                                         {section.solutionCode && (
                                           <div>
                                             <div className="mb-2 text-sm font-bold">
-                                              Solution — compare your answer
+                                              الحل — قارن بإجابتك
                                             </div>
                                             {isScratch ? (
                                               <ScratchBlocks
                                                 code={section.solutionCode}
-                                                label="Solution — compare your answer"
+                                                label="الحل — قارن بإجابتك"
                                                 copyLabel={text.copy} copiedLabel={text.copied}
                                               />
                                             ) : (
                                               <PythonRunner
                                                 code={section.solutionCode}
-                                                exampleLabel="Solution — compare your answer"
+                                                exampleLabel="الحل — قارن بإجابتك"
                                                 runLabel={text.run}
                                                 copyLabel={text.copy} copiedLabel={text.copied}
                                               />
@@ -993,13 +1410,20 @@ export default function StudentPortal() {
                                 )}
                               </div>
                             );
-                          })}
+                          })
+                          )}
+                          {!isGrade10 && selectedLesson.challenge && (
                           <div className="overflow-hidden rounded-2xl border border-primary/20 bg-card/80">
                             <div className="flex items-start gap-3 p-5">
                               <Zap className="mt-1 h-5 w-5 shrink-0 text-primary" />
                               <div className="flex-1">
-                                <div className="font-bold">Homework</div>
-                                <div className="mt-2 max-w-3xl space-y-2">
+                                <div className="font-bold">
+                                  الواجب المنزلي
+                                </div>
+                                <div
+                                  dir={contentDir}
+                                  className="mt-2 max-w-3xl space-y-2"
+                                >
                                   {(selectedLesson.challenge ?? "")
                                     .split("\n")
                                     .map((line, li) => {
@@ -1033,7 +1457,7 @@ export default function StudentPortal() {
                                             key={li}
                                             className="flex gap-2.5 leading-7 text-muted-foreground"
                                           >
-                                            <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/10 font-mono text-[11px] font-bold text-primary">
+                                            <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/10 font-mono text-xs font-bold text-primary">
                                               {num[1]}
                                             </span>
                                             <span>{num[2]}</span>
@@ -1051,25 +1475,27 @@ export default function StudentPortal() {
                                 </div>
                               </div>
                             </div>
-                            {!isScratch && (
+                            {!isScratch && !isGrade10 && (
                               <div className="border-t border-border/70 p-5 pt-4">
                                 <PythonRunner
                                   key={selectedLesson.id}
                                   code={"# Write your homework solution here\n"}
-                                  exampleLabel="Your code — write it and press Run"
-                                  runLabel="Run"
+                                  exampleLabel="كودك — اكتبه واضغط تشغيل"
+                                  runLabel="تشغيل"
                                   copyLabel={text.copy} copiedLabel={text.copied}
                                 />
                               </div>
                             )}
                           </div>
+                          )}
+                          {!isGrade10 && selectedLesson.quiz.length > 0 && (
                           <div className="rounded-2xl border border-border bg-card/80 p-5">
                             <div className="mb-5 flex items-center justify-between gap-3">
                               <div className="flex items-center gap-2 font-bold">
                                 <Trophy className="h-5 w-5 text-amber-500" />
                                 {text.quiz}
                                 <span className="text-sm font-semibold text-muted-foreground">
-                                  {selectedLesson.quiz.length} questions
+                                  {`${selectedLesson.quiz.length} أسئلة`}
                                 </span>
                               </div>
                               {quizSubmitted && (
@@ -1080,14 +1506,19 @@ export default function StudentPortal() {
                                       : "secondary"
                                   }
                                 >
-                                  {shownQuizScore}/{shownQuizTotal}
+                                  <bdi dir="ltr" className="inline-block">
+                                    {shownQuizScore}/{shownQuizTotal}
+                                  </bdi>
                                 </Badge>
                               )}
                             </div>
                             <div className="space-y-5">
                               {selectedLesson.quiz.map((item, index) => (
                                 <div key={item.question}>
-                                  <div className="font-semibold">
+                                  <div
+                                    dir={contentDir}
+                                    className="text-start font-semibold"
+                                  >
                                     {index + 1}. {item.question}
                                   </div>
                                   {item.questionImages &&
@@ -1128,6 +1559,7 @@ export default function StudentPortal() {
                                           setQuizSubmitted(false);
                                           setQuizResult(null);
                                         }}
+                                        dir={contentDir}
                                         className={`rounded-xl border p-3 text-start text-sm transition ${quizAnswers[index] === optionIndex ? "border-primary bg-primary/10" : "border-border/70 hover:border-primary/40"}`}
                                       >
                                         {item.optionImages?.[optionIndex] &&
@@ -1154,7 +1586,7 @@ export default function StudentPortal() {
                                           ) ? (
                                           <img
                                             src={option}
-                                            alt={`Answer option ${optionIndex + 1}`}
+                                            alt={`اختيار الإجابة ${optionIndex + 1}`}
                                             loading="lazy"
                                             className="mx-auto max-h-44 w-full rounded-lg bg-white object-contain"
                                           />
@@ -1168,19 +1600,32 @@ export default function StudentPortal() {
                                     <div
                                       className={`mt-3 rounded-xl p-3 text-sm leading-6 ${quizAnswers[index] === item.answer ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" : "bg-amber-500/10 text-amber-700 dark:text-amber-300"}`}
                                     >
-                                      {quizAnswers[index] === item.answer
-                                        ? text.correct
-                                        : text.tryAgain}{" "}
-                                      · {item.explanation}
+                                      <div>
+                                        {quizAnswers[index] === item.answer
+                                          ? text.correct
+                                          : text.tryAgain}
+                                      </div>
+                                      <div
+                                        dir={contentDir}
+                                        className="mt-1 text-start"
+                                      >
+                                        {item.explanation}
+                                      </div>
                                     </div>
                                   )}
                                 </div>
                               ))}
                             </div>
-                            <div className="mt-5 flex flex-wrap gap-2">
+                            <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
                               <Button
                                 type="button"
-                                disabled={submitQuizMutation.isPending}
+                                className="min-h-11 w-full sm:w-auto"
+                                title="أجب عن كل الأسئلة أولًا"
+                                disabled={
+                                  submitQuizMutation.isPending ||
+                                  Object.keys(quizAnswers).length <
+                                    selectedLesson.quiz.length
+                                }
                                 onClick={async () => {
                                   const total = selectedLesson.quiz.length;
                                   const answers = selectedLesson.quiz.map(
@@ -1190,7 +1635,7 @@ export default function StudentPortal() {
                                     // The server recalculates this from its own
                                     // answer key; the client never sends a score.
                                     const result = await submitQuizMutation.mutateAsync({
-                                      course: courseName as "Scratch" | "Web" | "Python",
+                                      course: courseName as "Scratch" | "Web" | "Python" | "Grade10",
                                       lessonId: selectedLesson.id,
                                       answers,
                                     });
@@ -1208,18 +1653,20 @@ export default function StudentPortal() {
                                       );
                                       toast.success(
                                         result.score === result.total
-                                          ? `Perfect ${result.score}/${result.total}! Session completed`
-                                          : `Nice work ${result.score}/${result.total}! Session completed`
+                                          ? `ممتاز ${result.score}/${result.total}! اكتملت الجلسة`
+                                          : `أحسنت ${result.score}/${result.total}! اكتملت الجلسة`,
                                       );
                                     } else {
-                                      toast.success(`Your score: ${result.score}/${result.total}`);
+                                      toast.success(
+                                        `نتيجتك: ${result.score}/${result.total} — تحتاج 60% على الأقل لإتمام الجلسة`,
+                                      );
                                     }
                                     void learning.refetch();
                                   } catch (error) {
                                     toast.error(
                                       error instanceof Error
                                         ? error.message
-                                        : "Your quiz result could not be saved"
+                                        : "تعذّر حفظ نتيجة الاختبار",
                                     );
                                   }
                                 }}
@@ -1229,6 +1676,7 @@ export default function StudentPortal() {
                               <Button
                                 type="button"
                                 variant="outline"
+                                className="min-h-11 w-full sm:w-auto"
                                 onClick={() => {
                                   setQuizAnswers({});
                                   setQuizSubmitted(false);
@@ -1240,6 +1688,7 @@ export default function StudentPortal() {
                               </Button>
                             </div>
                           </div>
+                          )}
                           <Button
                             type="button"
                             className="h-14 w-full rounded-2xl text-base"
@@ -1253,15 +1702,158 @@ export default function StudentPortal() {
                           >
                             <CheckCircle2 className="me-2 h-5 w-5" />
                             {completedLessons.includes(selectedLesson.id)
-                              ? text.completed
+                              ? "تمت هذه الجلسة"
                               : text.complete}
                           </Button>
                         </div>
                       </CardContent>
                     </Card>
                   </section>
+                  )}
+                  {bankMode && (
+                  <section className="min-w-0">
+                    <Card className="overflow-hidden rounded-[2rem] border-0 bg-gradient-to-br from-slate-400/15 via-card to-card">
+                      <CardContent className="p-0">
+                        <div className="border-b border-white/10 bg-card/70 p-7 backdrop-blur md:p-9">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Badge variant="secondary" className="rounded-full">
+                              الأسئلة
+                            </Badge>
+                            <Badge variant="outline" className="rounded-full">
+                              {activeQuick
+                                ? "تدريب إضافي سريع"
+                                : "بنك التقييمات الأسبوعية"}
+                            </Badge>
+                            <Badge variant="outline" className="rounded-full">
+                              271 سؤالًا إجمالًا
+                            </Badge>
+                          </div>
+                          <h2 className="mt-5 break-words text-2xl font-bold sm:text-3xl">
+                            {activeQuick
+                              ? "تدريب إضافي سريع — سؤال لكل درس"
+                              : activeBank
+                                ? sanitizeGrade10DisplayText(activeBank.title)
+                                : null}
+                          </h2>
+                          <p className="mt-3 text-sm leading-7 text-muted-foreground sm:text-base">
+                            اختر إجابة ثم اضغط «تأكيد الإجابة»؛ ستظهر النتيجة
+                            والتعليل ومرجع الكتاب، ويمكنك «حاول مرة أخرى» دون
+                            حذف محاولاتك المسجلة.
+                          </p>
+                          <div
+                            dir="rtl"
+                            className="mt-5 rounded-2xl border border-border/70 bg-background/60 p-4"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-sm font-semibold">
+                              <span>
+                                {activeQuick
+                                  ? "تقدم التدريب الإضافي السريع"
+                                  : "تقدم هذا الأسبوع"}
+                              </span>
+                              <span className="text-xs text-muted-foreground sm:text-sm">
+                                {`أجبت ${activeWeekProgress.answered} من ${activeWeekProgress.total} · الصحيح ${activeWeekProgress.correct} · ${activeWeekProgress.percent}%`}
+                              </span>
+                            </div>
+                            <Progress
+                              value={activeWeekProgress.percent}
+                              className="mt-2 h-2.5"
+                            />
+                          </div>
+                        </div>
+                        <div className="space-y-4 p-7 md:p-9">
+                          {activeQuick ? (
+                            <div className="space-y-4">
+                              {quickTrainingQuestions.map((item, quickIndex) => (
+                                <Grade10QuestionCard
+                                  key={item.id}
+                                  question={item}
+                                  headingIndex={quickIndex + 1}
+                                  record={grade10Progress.state.records[item.id]}
+                                  onConfirm={selectedIndex =>
+                                    grade10Progress.recordAttempt(
+                                      item.id,
+                                      selectedIndex,
+                                      selectedIndex === item.answer,
+                                    )
+                                  }
+                                />
+                              ))}
+                            </div>
+                          ) : activeBank ? (
+                            activeBank.parts.map((part, partIndex) => {
+                              const open = !bankClosedParts.includes(partIndex);
+                              return (
+                                <div
+                                  key={part.id}
+                                  className="overflow-hidden rounded-2xl border border-border/70 bg-card/70"
+                                >
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setBankClosedParts(current =>
+                                        open
+                                          ? [...current, partIndex]
+                                          : current.filter(index => index !== partIndex)
+                                      )
+                                    }
+                                    className="flex w-full items-center justify-between gap-4 p-5 text-start"
+                                  >
+                                    <div className="flex min-w-0 items-center gap-3">
+                                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/10 font-mono text-sm font-bold text-primary">
+                                        {partIndex + 1}
+                                      </span>
+                                      <span className="min-w-0 break-words text-lg font-bold">
+                                        {sanitizeGrade10DisplayText(part.title)}
+                                      </span>
+                                    </div>
+                                    <span className="flex shrink-0 items-center gap-3">
+                                      <span className="text-xs text-muted-foreground">
+                                        {`${part.questions.length} سؤالًا`}
+                                      </span>
+                                      {open ? (
+                                        <ChevronUp className="h-5 w-5 text-muted-foreground" />
+                                      ) : (
+                                        <ChevronDown className="h-5 w-5 text-muted-foreground" />
+                                      )}
+                                    </span>
+                                  </button>
+                                  {open && (
+                                    <div className="border-t border-border/70 p-4 pt-4 sm:p-5">
+                                      <div className="space-y-4">
+                                        {part.questions.map((item, questionIndex) => (
+                                          <Grade10QuestionCard
+                                            key={item.id}
+                                            question={item}
+                                            headingIndex={questionIndex + 1}
+                                            record={grade10Progress.state.records[item.id]}
+                                            onConfirm={selectedIndex =>
+                                              grade10Progress.recordAttempt(
+                                                item.id,
+                                                selectedIndex,
+                                                selectedIndex === item.answer,
+                                              )
+                                            }
+                                          />
+                                        ))}
+                                      </div>
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })
+                          ) : null}
+                          <p className="rounded-2xl border border-dashed border-border p-4 text-center text-xs leading-6 text-muted-foreground">
+                            مرجع الكتاب: الفصل الدراسي الأول — 253 بندًا في بنك
+                            التقييمات الأسبوعية + 18 سؤالًا في التدريب السريع.
+                          </p>
+                        </div>
+                      </CardContent>
+                    </Card>
+                  </section>
+                  )}
                 </div>
               </div>
+              )}
             </>
           ) : null}
           {effectiveCourse === "Robotics" && (
@@ -1271,11 +1863,11 @@ export default function StudentPortal() {
                   <Target className="h-6 w-6" />
                 </div>
                 <h2 className="mt-4 text-2xl font-bold">
-                  Robotics — coming soon
+                  Robotics — قريبًا
                 </h2>
                 <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">
-                  This student is enrolled in Robotics. Lessons will appear here
-                  once the track is published.
+                  هذا الطالب مسجّل في كورس Robotics. ستظهر الدروس هنا بمجرد نشر
+                  المسار.
                 </p>
               </CardContent>
             </Card>
@@ -1303,7 +1895,7 @@ export default function StudentPortal() {
             onClick={() => setZoomedImage(null)}
           >
             <X className="h-4 w-4" />
-            Close
+            إغلاق
           </button>
           <figure
             className="max-h-[90vh] max-w-[95vw]"
@@ -1314,7 +1906,10 @@ export default function StudentPortal() {
               alt={zoomedImage.caption}
               className="max-h-[78vh] max-w-[95vw] rounded-2xl border border-white/20 bg-white object-contain shadow-2xl"
             />
-            <figcaption className="mx-auto mt-3 w-fit max-w-full truncate rounded-full bg-white/10 px-4 py-1.5 text-sm text-white">
+            <figcaption
+              dir={contentDir}
+              className="mx-auto mt-3 w-fit max-w-full truncate rounded-full bg-white/10 px-4 py-1.5 text-sm text-white"
+            >
               {zoomedImage.caption}
             </figcaption>
           </figure>
@@ -1323,3 +1918,4 @@ export default function StudentPortal() {
     </div>
   );
 }
+

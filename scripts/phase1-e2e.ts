@@ -458,10 +458,10 @@ try {
 
   // 7. Google Sheets reporting status is honest when credentials are absent.
   await page.goto(`${BASE_URL}/leads`, { waitUntil: "networkidle" });
-  const sheetWarning = page.getByText("لم يتم النسخ").first();
+  const sheetWarning = page.getByText("لم تُنسخ").first();
   await sheetWarning.waitFor({ timeout: 15_000 });
   console.log(
-    "PASS failed Google Sheets copy is visible as «لم يتم النسخ» (live creds unavailable)"
+    "PASS failed Google Sheets copy is visible as «لم تُنسخ» (live creds unavailable)"
   );
 
   // 7b. Admin can open the reception roster.

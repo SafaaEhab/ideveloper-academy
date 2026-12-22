@@ -44,9 +44,13 @@ export function useCourseCertificate({
         if (result) {
           markCertificateIssued(accessCode, course.courseName, result.serial);
           setIssued(true);
-          toast.success(auto ? `Congratulations ${studentName}! Your certificate is downloading` : "Certificate downloaded");
+          toast.success(
+            auto
+              ? `مبروك ${studentName}! جارٍ تحميل شهادتك`
+              : "تم تحميل الشهادة"
+          );
         } else {
-          toast.error("We couldn't build your certificate. Please try again.");
+          toast.error("تعذّر إنشاء شهادتك. جرّب مرة أخرى.");
         }
       } finally {
         inFlight.current = false;

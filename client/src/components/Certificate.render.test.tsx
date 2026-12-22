@@ -70,16 +70,15 @@ describe("Certificate", () => {
         />
       );
     });
-    expect(document.body.textContent).not.toContain(
-      "Certificate of achievement"
-    );
+    expect(document.body.textContent).not.toContain("شهادة إتمام");
 
     await act(async () => {
       root.render(
         <CertificateClaim studentName="Lina Adel" courseName="Web" complete />
       );
     });
-    expect(document.body.textContent).toContain("Certificate of achievement");
-    expect(document.body.textContent).toContain("Download / Print");
+    expect(document.body.textContent).toContain("شهادة إتمام");
+    expect(document.body.textContent).toContain("عرض الشهادة");
+    expect(document.body.textContent).toContain("تحميل / طباعة");
   });
 });

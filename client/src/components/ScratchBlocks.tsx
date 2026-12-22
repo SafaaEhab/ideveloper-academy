@@ -34,7 +34,7 @@ export default function ScratchBlocks({ code, label, copyLabel, copiedLabel }: P
           <Copy className="h-4 w-4" />
         </Button>
       </div>
-      <pre className="whitespace-pre-wrap p-5 font-mono text-sm leading-7 text-amber-100">{code}</pre>
+      <pre dir="ltr" className="overflow-x-auto whitespace-pre-wrap break-words p-5 text-left font-mono text-sm leading-7 text-amber-100">{code}</pre>
       <div className="flex flex-wrap items-center gap-2 border-t border-white/10 p-4">
         <Button
           type="button"

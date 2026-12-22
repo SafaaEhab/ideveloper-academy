@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
-import { and, asc, desc, eq, gte, like, lt, lte, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, like, lt, lte, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/mysql-core";
 import {
+  academySettings,
   leadActivities,
   leadDedupeLocks,
   leadStaff,
@@ -20,6 +21,7 @@ import {
   insertStudentWithCourses,
   type DbTransaction,
 } from "./db";
+import { sanitizeLeadActivityNote } from "../shared/leads";
 
 // ── Shared types ─────────────────────────────────────────────────────────────
 
@@ -35,7 +37,7 @@ export type LeadListFilters = {
   search?: string;
   phone?: string;
   status?: LeadStatusValue;
-  course?: "Scratch" | "Robotics" | "Web" | "Python";
+  course?: "Scratch" | "Robotics" | "Web" | "Python" | "Grade10";
   from?: string;
   to?: string;
   assignedEmployeeId?: number;
@@ -78,7 +80,7 @@ export type LeadRegistrationInput = {
   school: string;
   parentEmail: string;
   parentPhone: string;
-  course: "Scratch" | "Robotics" | "Web" | "Python";
+  course: "Scratch" | "Robotics" | "Web" | "Python" | "Grade10";
   gender: "male" | "female";
   siblingRegistered: boolean;
   siblingName?: string | null;
@@ -89,13 +91,98 @@ export type LeadRegistrationInput = {
 const assignedEmployee = alias(users, "assigned_employee");
 const assignedStaff = alias(leadStaff, "assigned_staff");
 const activityEmployee = alias(users, "activity_employee");
+const activityStaff = alias(leadStaff, "activity_staff");
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DUPLICATE_WINDOW_DAYS = 30;
+const LEAD_OVERDUE_SETTING_KEY = "leads.overdueHours";
+export const MIN_LEAD_OVERDUE_HOURS = 1;
+export const MAX_LEAD_OVERDUE_HOURS = 720;
 
 export function leadOverdueHours(): number {
   const configured = Number(process.env.LEAD_OVERDUE_HOURS ?? "24");
   return Number.isFinite(configured) && configured > 0 ? configured : 24;
+}
+
+function parseOverdueHours(value: unknown): number | null {
+  const number =
+    typeof value === "number"
+      ? value
+      : typeof value === "string" && value.trim()
+        ? Number(value)
+        : Number.NaN;
+  if (
+    !Number.isFinite(number) ||
+    !Number.isInteger(number) ||
+    number < MIN_LEAD_OVERDUE_HOURS ||
+    number > MAX_LEAD_OVERDUE_HOURS
+  ) {
+    return null;
+  }
+  return number;
+}
+
+/**
+ * The 24-hour warning threshold is a dashboard setting stored in
+ * `academy_settings`; `LEAD_OVERDUE_HOURS` remains the fallback when no row has
+ * been saved yet. No schema change is needed because the settings table already
+ * exists.
+ */
+export async function getLeadOverdueHours(): Promise<number> {
+  const db = await getDb();
+  if (db) {
+    try {
+      const rows = await db
+        .select({ value: academySettings.value })
+        .from(academySettings)
+        .where(eq(academySettings.key, LEAD_OVERDUE_SETTING_KEY))
+        .limit(1);
+      if (rows[0]) {
+        let parsed: unknown = rows[0].value;
+        try {
+          parsed = JSON.parse(rows[0].value);
+        } catch {
+          // A plain numeric string is accepted as well.
+        }
+        const hours = parseOverdueHours(parsed);
+        if (hours != null) return hours;
+      }
+    } catch {
+      // Fall back to the environment default if the settings table is not ready.
+    }
+  }
+  return leadOverdueHours();
+}
+
+export async function setLeadOverdueHours(
+  hours: number,
+  actorUserId: number | null
+): Promise<number> {
+  const parsed = parseOverdueHours(hours);
+  if (parsed == null) {
+    throw new Error(
+      `مدة التنبيه يجب أن تكون رقمًا صحيحًا بين ${MIN_LEAD_OVERDUE_HOURS} و${MAX_LEAD_OVERDUE_HOURS} ساعة`
+    );
+  }
+  const db = await getDb();
+  if (!db) throw new Error("قاعدة البيانات غير متاحة");
+  const now = new Date();
+  await db
+    .insert(academySettings)
+    .values({
+      key: LEAD_OVERDUE_SETTING_KEY,
+      value: JSON.stringify(parsed),
+      updatedByUserId: actorUserId,
+      updatedAt: now,
+    })
+    .onDuplicateKeyUpdate({
+      set: {
+        value: JSON.stringify(parsed),
+        updatedByUserId: actorUserId,
+        updatedAt: now,
+      },
+    });
+  return parsed;
 }
 
 /**
@@ -108,14 +195,14 @@ export function isLeadOverdue(
   now: Date = new Date(),
   thresholdHours: number = leadOverdueHours()
 ): boolean {
-  if (lead.status === "subscribed" || lead.status === "not_interested") {
-    return false;
-  }
   if (
     lead.nextFollowUpDate &&
     new Date(lead.nextFollowUpDate).getTime() < now.getTime()
   ) {
     return true;
+  }
+  if (lead.status === "subscribed" || lead.status === "not_interested") {
+    return false;
   }
   if (lead.status !== "new") return false;
   const age = now.getTime() - new Date(lead.registrationDate).getTime();
@@ -125,11 +212,8 @@ export function isLeadOverdue(
 function overdueCondition(now: Date, thresholdHours: number) {
   const cutoff = new Date(now.getTime() - thresholdHours * 60 * 60 * 1000);
   return or(
-    and(eq(leads.status, "new"), lt(leads.registrationDate, cutoff)),
-    and(
-      or(eq(leads.status, "new"), eq(leads.status, "needs_follow_up")),
-      lt(leads.nextFollowUpDate, now)
-    )
+    lt(leads.nextFollowUpDate, now),
+    and(eq(leads.status, "new"), lt(leads.registrationDate, cutoff))
   );
 }
 
@@ -252,9 +336,26 @@ export async function resolveLeadActor(user: {
   const rows = await db
     .select()
     .from(leadStaff)
-    .where(and(eq(leadStaff.userId, user.id), eq(leadStaff.active, true)))
-    .limit(1);
-  const staff = rows[0];
+    .where(eq(leadStaff.userId, user.id));
+  const staff = rows.find(row => row.active);
+  if (user.role === "reception") {
+    if (!staff && rows.length > 0) {
+      return {
+        userId: user.id,
+        isAdmin: false,
+        leadAccess: false,
+        canConvert: false,
+        displayName: user.name ?? user.email ?? null,
+      };
+    }
+    return {
+      userId: user.id,
+      isAdmin: false,
+      leadAccess: true,
+      canConvert: Boolean(staff?.canConvert),
+      displayName: staff?.displayName ?? user.name ?? user.email ?? null,
+    };
+  }
   return {
     userId: user.id,
     isAdmin: false,
@@ -308,7 +409,7 @@ export async function createLeadRegistration(
   now: Date = new Date()
 ): Promise<LeadRegistrationResult> {
   const db = await getDb();
-  if (!db) throw new Error("Database unavailable");
+  if (!db) throw new Error("تعذّر الاتصال بقاعدة البيانات. جرّب مرة أخرى.");
 
   const phone = input.phone;
   const dedupeKey = leadDedupeKey(phone, input.course);
@@ -341,7 +442,7 @@ export async function createLeadRegistration(
     if (existing) {
       const stamp = formatCairoDateTime(now);
       const note = [
-        `[${stamp}] محاولة تسجيل مكررة لنفس الكورس (${input.course}).`,
+        `[${stamp}] تسجيل مكرر — محاولة تسجيل مكررة لنفس الكورس (${input.course}).`,
         `الاسم في المحاولة: ${input.fullName}.`,
         "لم يتم إنشاء سجل جديد؛ تم الاحتفاظ بالعميل الأصلي.",
       ].join(" ");
@@ -353,8 +454,10 @@ export async function createLeadRegistration(
             : note,
           duplicateAttempts: sql`${leads.duplicateAttempts} + 1`,
           lastDuplicateAt: now,
+          lastContactDate: now,
           syncRevision: sql`${leads.syncRevision} + 1`,
           googleSheetSyncStatus: "pending",
+          googleSheetSyncError: null,
           updatedAt: now,
         })
         .where(eq(leads.id, existing.id));
@@ -437,7 +540,7 @@ export async function createLeadRegistration(
     };
   });
 
-  if (!result) throw new Error("The registration could not be saved");
+  if (!result) throw new Error("تعذّر حفظ التسجيل");
   return result;
 }
 
@@ -503,6 +606,7 @@ async function getCounters(
 }
 
 export async function listLeads(filters: LeadListFilters) {
+  const thresholdHours = await getLeadOverdueHours();
   const db = await getDb();
   if (!db) {
     return {
@@ -512,15 +616,14 @@ export async function listLeads(filters: LeadListFilters) {
       pageSize: filters.pageSize,
       counters: await getCounters(
         new Date(),
-        leadOverdueHours(),
+        thresholdHours,
         filters.mineUserId
       ),
-      thresholdHours: leadOverdueHours(),
+      thresholdHours,
     };
   }
 
   const now = new Date();
-  const thresholdHours = leadOverdueHours();
   const conditions = [];
 
   if (filters.search?.trim()) {
@@ -623,12 +726,18 @@ export async function getLeadDetail(id: number): Promise<LeadDetail | null> {
   const activityRows = await db
     .select({
       activity: leadActivities,
-      employeeName: activityEmployee.name,
+      employeeName: sql<
+        string | null
+      >`coalesce(${activityStaff.displayName}, ${activityEmployee.name}, ${activityEmployee.email})`,
     })
     .from(leadActivities)
     .leftJoin(
       activityEmployee,
       eq(activityEmployee.id, leadActivities.employeeId)
+    )
+    .leftJoin(
+      activityStaff,
+      eq(activityStaff.userId, leadActivities.employeeId)
     )
     .where(eq(leadActivities.leadId, id))
     .orderBy(desc(leadActivities.createdAt), desc(leadActivities.id))
@@ -648,12 +757,17 @@ export async function getLeadDetail(id: number): Promise<LeadDetail | null> {
     convertedStudent = studentRows[0] ?? null;
   }
 
+  const thresholdHours = await getLeadOverdueHours();
   return {
     ...row.lead,
     assignedEmployeeName: row.assignedEmployeeName ?? null,
-    isOverdue: isLeadOverdue(row.lead),
+    isOverdue: isLeadOverdue(row.lead, new Date(), thresholdHours),
     activities: activityRows.map(activityRow => ({
       ...activityRow.activity,
+      note: sanitizeLeadActivityNote(
+        activityRow.activity.note,
+        activityRow.activity.type
+      ),
       employeeName: activityRow.employeeName ?? null,
     })),
     convertedStudent,
@@ -700,7 +814,7 @@ export async function updateLeadStatus(
   }
 ): Promise<LeadDetail> {
   const db = await getDb();
-  if (!db) throw new Error("Database unavailable");
+  if (!db) throw new Error("تعذّر الاتصال بقاعدة البيانات. جرّب مرة أخرى.");
   const now = new Date();
 
   await db.transaction(async tx => {
@@ -793,12 +907,11 @@ export async function updateLead(
     internalNotes?: string | null;
     nextFollowUpDate?: Date | null;
     assignedEmployeeId?: number | null;
-    whatsAppOptOut?: boolean;
     customerNotes?: string | null;
   }
 ): Promise<LeadDetail> {
   const db = await getDb();
-  if (!db) throw new Error("Database unavailable");
+  if (!db) throw new Error("تعذّر الاتصال بقاعدة البيانات. جرّب مرة أخرى.");
   const now = new Date();
 
   await db.transaction(async tx => {
@@ -851,18 +964,6 @@ export async function updateLead(
           : "تم إلغاء تعيين الموظف المسؤول.",
       });
     }
-    if (
-      input.whatsAppOptOut !== undefined &&
-      input.whatsAppOptOut !== current.whatsAppOptOut
-    ) {
-      activities.push({
-        type: "updated",
-        note: input.whatsAppOptOut
-          ? "تم تسجيل عدم الرغبة في رسائل واتساب."
-          : "تم السماح برسائل واتساب.",
-      });
-    }
-
     await tx
       .update(leads)
       .set({
@@ -874,9 +975,6 @@ export async function updateLead(
           : {}),
         ...(input.assignedEmployeeId !== undefined
           ? { assignedEmployeeId: input.assignedEmployeeId }
-          : {}),
-        ...(input.whatsAppOptOut !== undefined
-          ? { whatsAppOptOut: input.whatsAppOptOut }
           : {}),
         ...(input.customerNotes !== undefined
           ? { customerNotes: input.customerNotes?.trim() || null }
@@ -915,7 +1013,7 @@ export async function logLeadContact(
   }
 ): Promise<LeadDetail> {
   const db = await getDb();
-  if (!db) throw new Error("Database unavailable");
+  if (!db) throw new Error("تعذّر الاتصال بقاعدة البيانات. جرّب مرة أخرى.");
   const now = new Date();
 
   await db.transaction(async tx => {
@@ -984,7 +1082,7 @@ export async function convertLeadToStudent(
   leadId: number
 ): Promise<LeadConversionResult> {
   const db = await getDb();
-  if (!db) throw new Error("Database unavailable");
+  if (!db) throw new Error("تعذّر الاتصال بقاعدة البيانات. جرّب مرة أخرى.");
   const now = new Date();
   const accessCode = await createAccessCode();
   let result: LeadConversionResult | null = null;
@@ -1130,9 +1228,10 @@ export async function listLeadEmployees(): Promise<LeadEmployee[]> {
         id: users.id,
         name: users.name,
         email: users.email,
+        role: users.role,
       })
       .from(users)
-      .where(eq(users.role, "admin"))
+      .where(inArray(users.role, ["admin", "reception"]))
       .orderBy(asc(users.name)),
     db
       .select()
@@ -1143,12 +1242,13 @@ export async function listLeadEmployees(): Promise<LeadEmployee[]> {
 
   const byUserId = new Map<number, LeadEmployee>();
   for (const admin of adminRows) {
+    const isAdmin = admin.role === "admin";
     byUserId.set(admin.id, {
       userId: admin.id,
       name: admin.name || admin.email || `#${admin.id}`,
       email: admin.email || "",
-      isAdmin: true,
-      canConvert: true,
+      isAdmin,
+      canConvert: isAdmin,
       staffId: null,
     });
   }
@@ -1179,7 +1279,7 @@ export async function addLeadEmployee(input: {
   createdBy: number;
 }) {
   const db = await getDb();
-  if (!db) throw new Error("Database unavailable");
+  if (!db) throw new Error("تعذّر الاتصال بقاعدة البيانات. جرّب مرة أخرى.");
   const email = input.email.trim().toLowerCase();
   const userRows = await db
     .select()
@@ -1191,6 +1291,12 @@ export async function addLeadEmployee(input: {
     throw new Error(
       "لا يوجد حساب بهذا البريد. اطلب من الموظف إنشاء حساب أولاً من صفحة الدخول."
     );
+  }
+  if (user.role === "instructor") {
+    throw new Error("حساب المدرّب لا يمكن تحويله إلى موظف استقبال.");
+  }
+  if (user.role !== "admin" && user.role !== "reception") {
+    await db.update(users).set({ role: "reception" }).where(eq(users.id, user.id));
   }
   await db
     .insert(leadStaff)
@@ -1219,7 +1325,7 @@ export async function updateLeadEmployee(
   input: { active?: boolean; canConvert?: boolean }
 ) {
   const db = await getDb();
-  if (!db) throw new Error("Database unavailable");
+  if (!db) throw new Error("تعذّر الاتصال بقاعدة البيانات. جرّب مرة أخرى.");
   await db
     .update(leadStaff)
     .set({
@@ -1235,8 +1341,19 @@ export async function updateLeadEmployee(
 
 export async function removeLeadEmployee(staffId: number) {
   const db = await getDb();
-  if (!db) throw new Error("Database unavailable");
+  if (!db) throw new Error("تعذّر الاتصال بقاعدة البيانات. جرّب مرة أخرى.");
+  const rows = await db
+    .select()
+    .from(leadStaff)
+    .where(eq(leadStaff.id, staffId))
+    .limit(1);
   await db.delete(leadStaff).where(eq(leadStaff.id, staffId));
+  if (rows[0]) {
+    await db
+      .update(users)
+      .set({ role: "user" })
+      .where(and(eq(users.id, rows[0].userId), eq(users.role, "reception")));
+  }
   return { success: true as const };
 }
 
@@ -1244,5 +1361,5 @@ export async function removeLeadEmployee(staffId: number) {
 
 export async function getLeadCountersForOverview() {
   const now = new Date();
-  return getCounters(now, leadOverdueHours());
+  return getCounters(now, await getLeadOverdueHours());
 }

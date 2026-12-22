@@ -2,6 +2,8 @@ node_modules
 dist
 .vercel
 .env
+.env.*
+!.env.example
 .env.local
 .env.*.local
 .vercel/.env.*.local
@@ -16,3 +18,9 @@ Dockerfile
 docker-compose.yml
 .impeccable
 _shots
+backups
+App_Data
+release
+reports
+docs
+EMTEHANI_QA_REPORT_*.md

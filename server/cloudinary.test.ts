@@ -57,6 +57,6 @@ describe("Cloudinary configuration safety", () => {
 
   it("validates the file before reporting missing credentials", async () => {
     const { uploadImage } = await import("./_core/cloudinary");
-    await expect(uploadImage("data:text/plain;base64,aGVsbG8=")).rejects.toThrow(/Only images/);
+    await expect(uploadImage("data:text/plain;base64,aGVsbG8=")).rejects.toThrow(/الصور فقط/);
   });
 });

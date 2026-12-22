@@ -38,7 +38,7 @@ export default function CoursesManager() {
     <Card className="admin-panel">
       <CardHeader className="admin-panel-head">
         <div>
-          <span className="admin-kicker">Course catalog</span>
+          <span className="admin-kicker">دليل الكورسات</span>
           <CardTitle className="flex items-center gap-2 text-base">
             <Layers className="h-5 w-5 text-primary" />
             حالة الكورسات على الموقع
@@ -48,7 +48,9 @@ export default function CoursesManager() {
             التواصل، و«قريباً» و«قائمة انتظار» يعرضان الانضمام لقائمة الانتظار.
           </p>
         </div>
-        <Badge variant="outline">{offerings.data?.length ?? 0} كورسات</Badge>
+        <Badge variant="outline">
+          {offerings.data ? `${offerings.data.length} كورسات` : "…"}
+        </Badge>
       </CardHeader>
       <CardContent className="grid gap-3 sm:grid-cols-2">
         {(offerings.data ?? []).map(offering => (

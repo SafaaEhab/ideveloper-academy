@@ -113,3 +113,37 @@ export function notInterestedReasonLabel(
   }
   return value ?? "";
 }
+
+const ENV_VAR_NAME_PATTERN = /\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b/;
+const ENV_VAR_LIST_PATTERN =
+  /\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b(?:\s*[,،]\s*\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b)*/g;
+
+export const GOOGLE_SHEETS_NOT_CONFIGURED_ACTIVITY_NOTE =
+  "لم تُنسخ إلى Google Sheets. السبب: Google Sheets غير مهيأ بعد.";
+
+export function containsEnvironmentVariableName(
+  value: string | null | undefined
+): boolean {
+  return Boolean(value && ENV_VAR_NAME_PATTERN.test(value));
+}
+
+/**
+ * Older builds could store the names of missing Google Sheets environment
+ * variables in activity notes. Preserve the entry, its meaning and its
+ * timestamp while replacing those names with generic wording before the note
+ * is returned to the UI or stored for a new sync entry.
+ */
+export function sanitizeLeadActivityNote(
+  note: string | null | undefined,
+  type?: string | null
+): string | null {
+  if (!note) return note ?? null;
+  if (!containsEnvironmentVariableName(note)) return note;
+  if (
+    type === "sheet_sync_failed" ||
+    note.includes("لم تُنسخ إلى Google Sheets")
+  ) {
+    return GOOGLE_SHEETS_NOT_CONFIGURED_ACTIVITY_NOTE;
+  }
+  return note.replace(ENV_VAR_LIST_PATTERN, "إعدادات السيرفر");
+}

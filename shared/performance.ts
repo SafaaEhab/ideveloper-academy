@@ -99,10 +99,14 @@ export type PerformanceSummary = {
   attendanceSinceJoining?: boolean;
   joinedAt?: string | null;
 
-  /** Active course assignments relevant to this student's group and courses. */
+  /** Active published assignments relevant to this student's group and courses. */
   assignmentTotal?: number;
   assignmentSubmitted?: number;
   assignmentGraded?: number;
+  /** Submitted / total as a percentage (0–100), from the same assignment rows. */
+  assignmentCompletionRate?: number | null;
+  /** Mean of graded submissions only; ungraded work is never counted as zero. */
+  assignmentAverageGrade?: number | null;
 };
 
 export type PerformanceTimelinePoint = {
@@ -362,11 +366,24 @@ export const MIN_TREND_EVALUATIONS = 4;
  */
 export function mergeAssignmentTotals(
   summary: PerformanceSummary,
-  stats: { total: number; submitted: number; graded: number },
+  stats: {
+    total: number;
+    submitted: number;
+    graded: number;
+    gradeSum?: number;
+  },
 ): PerformanceSummary {
   summary.assignmentTotal = stats.total;
   summary.assignmentSubmitted = stats.submitted;
   summary.assignmentGraded = stats.graded;
+  summary.assignmentCompletionRate =
+    stats.total > 0
+      ? Math.round((stats.submitted / stats.total) * 1000) / 10
+      : null;
+  summary.assignmentAverageGrade =
+    stats.graded > 0 && typeof stats.gradeSum === "number"
+      ? Math.round((stats.gradeSum / stats.graded) * 10) / 10
+      : null;
   summary.homeworkRequired += stats.total;
   summary.homeworkSubmitted += stats.submitted;
   summary.homeworkAvailable =

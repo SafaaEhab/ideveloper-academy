@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "wouter";
 import { CheckCircle2, Loader2, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -50,7 +50,8 @@ function initialCourse() {
   const match = COURSES.find(
     course => course.slug.toLowerCase() === requested || course.title.toLowerCase() === requested
   );
-  return match?.title ?? "";
+  // The submitted value is the catalogue key (Grade10), never the display title.
+  return match?.name ?? match?.title ?? "";
 }
 
 const EMPTY_FORM: FormState = {
@@ -69,7 +70,86 @@ const EMPTY_FORM: FormState = {
   notes: "",
 };
 
+/**
+ * A same-tab draft keeps the registration form intact if a browser/Preview
+ * reload or an HMR refresh happens while a parent is filling it. SessionStorage
+ * is used instead of localStorage so a child's details are not left behind on a
+ * shared device after the tab closes.
+ */
+export const REGISTER_DRAFT_KEY = "idev-register-draft-v1";
+
+const FORM_KEYS = Object.keys(EMPTY_FORM) as (keyof FormState)[];
+
+export function readRegistrationDraft(): Partial<FormState> | null {
+  try {
+    const raw = sessionStorage.getItem(REGISTER_DRAFT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    const draft: Partial<FormState> = {};
+    for (const key of FORM_KEYS) {
+      const value = (parsed as Record<string, unknown>)[key];
+      if (typeof value === "string") draft[key] = value;
+    }
+    return Object.keys(draft).length > 0 ? draft : null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeRegistrationDraft(form: FormState): void {
+  try {
+    sessionStorage.setItem(REGISTER_DRAFT_KEY, JSON.stringify(form));
+  } catch {
+    // Storage can be blocked in private mode; the in-memory form still works.
+  }
+}
+
+export function clearRegistrationDraft(): void {
+  try {
+    sessionStorage.removeItem(REGISTER_DRAFT_KEY);
+  } catch {
+    // Nothing to clear when storage is unavailable.
+  }
+}
+
+function initialForm(): FormState {
+  const base: FormState = { ...EMPTY_FORM, course: initialCourse() };
+  const draft = readRegistrationDraft();
+  if (!draft) return base;
+  return {
+    ...base,
+    ...draft,
+    course: draft.course || base.course,
+  };
+}
+
 const requiredMessage = "هذا الحقل مطلوب";
+
+/** Keep API/network failures in clear Arabic instead of raw JSON or English. */
+function arabicSubmitError(error: unknown): string {
+  const fallback = "تعذّر إرسال الطلب. جرّب مرة أخرى.";
+  const raw = error instanceof Error ? error.message.trim() : "";
+  if (!raw) return fallback;
+  if (/^[\[{]/.test(raw)) {
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      const items = Array.isArray(parsed) ? parsed : [parsed];
+      const message = items.find(
+        item =>
+          item &&
+          typeof item === "object" &&
+          typeof (item as { message?: unknown }).message === "string" &&
+          /[\u0600-\u06FF]/.test((item as { message: string }).message),
+      ) as { message?: string } | undefined;
+      if (message?.message) return message.message;
+    } catch {
+      return fallback;
+    }
+    return fallback;
+  }
+  return /[\u0600-\u06FF]/.test(raw) ? raw : fallback;
+}
 
 /**
  * The standalone registration page. The original site sends this form to the
@@ -78,13 +158,17 @@ const requiredMessage = "هذا الحقل مطلوب";
  * academy already uses for bookings.
  */
 export default function RegisterPage() {
-  const [form, setForm] = useState<FormState>(() => ({ ...EMPTY_FORM, course: initialCourse() }));
+  const [form, setForm] = useState<FormState>(initialForm);
   const [errors, setErrors] = useState<Errors>({});
   const [submitted, setSubmitted] = useState(false);
   const [duplicateMessage, setDuplicateMessage] = useState<string | null>(null);
   const [sentLink, setSentLink] = useState("");
   const [submitError, setSubmitError] = useState<string | null>(null);
   const submitRegistration = trpc.site.submitRegistration.useMutation();
+
+  useEffect(() => {
+    if (!submitted) writeRegistrationDraft(form);
+  }, [form, submitted]);
 
   const update = (key: keyof FormState, value: string) => {
     setForm(current => {
@@ -159,7 +243,7 @@ export default function RegisterPage() {
         school: values.school.trim(),
         parentEmail: values.parentEmail.trim(),
         parentPhone: values.parentPhone,
-        course: values.course as "Scratch" | "Robotics" | "Web" | "Python",
+        course: values.course as "Scratch" | "Robotics" | "Web" | "Python" | "Grade10",
         gender: values.gender as "male" | "female",
         siblingRegistered: values.siblingRegistered === "yes",
         siblingName: values.siblingRegistered === "yes" ? values.siblingName?.trim() ?? "" : "",
@@ -167,15 +251,12 @@ export default function RegisterPage() {
         notes: values.notes?.trim() ?? "",
       });
       setSentLink(buildRegistrationWhatsAppLink(values));
+      clearRegistrationDraft();
       setDuplicateMessage(result.duplicate ? result.duplicateMessage ?? null : null);
       setSubmitted(true);
     } catch (error) {
       // Never show the success state for a failed write.
-      setSubmitError(
-        error instanceof Error
-          ? error.message
-          : "تعذّر إرسال الطلب. جرّب مرة أخرى.",
-      );
+      setSubmitError(arabicSubmitError(error));
     }
   };
 
@@ -224,9 +305,11 @@ export default function RegisterPage() {
                 </p>
               ) : null}
               <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
-                <a href={sentLink} target="_blank" rel="noopener noreferrer">
-                  <Button className="rounded-full px-6">فتح واتساب (اختياري)</Button>
-                </a>
+                <Button asChild className="rounded-full px-6">
+                  <a href={sentLink} target="_blank" rel="noopener noreferrer">
+                    فتح واتساب (اختياري)
+                  </a>
+                </Button>
                 <Button
                   variant="outline"
                   className="rounded-full px-6"
@@ -245,7 +328,7 @@ export default function RegisterPage() {
               noValidate
               className="rounded-3xl border border-border bg-card/60 p-6 md:p-8"
             >
-              <div className="grid gap-5 sm:grid-cols-2">
+              <div className="grid gap-x-5 gap-y-6 sm:grid-cols-2">
                 <div>
                   <Label htmlFor="reg-name" className="mb-2 block text-sm">
                     الاسم الكامل *
@@ -360,7 +443,7 @@ export default function RegisterPage() {
                     </SelectTrigger>
                     <SelectContent>
                       {COURSES.map(course => (
-                        <SelectItem key={course.slug} value={course.title}>
+                        <SelectItem key={course.slug} value={course.name ?? course.title}>
                           {course.title}
                         </SelectItem>
                       ))}
@@ -449,17 +532,24 @@ export default function RegisterPage() {
                 </div>
               </div>
 
-              <p className="mt-6 rounded-2xl border border-primary/20 bg-primary/5 px-4 py-3 text-xs leading-6 text-muted-foreground">
-                انتظر دقائق حتى يتم إبلاغك أنه تم التسجيل بنجاح. بإرسال النموذج أنت توافق على{" "}
-                <Link href="/terms" className="font-semibold text-primary underline-offset-4 hover:underline">
-                  الشروط والأحكام
-                </Link>{" "}
-                و{" "}
-                <Link href="/privacy" className="font-semibold text-primary underline-offset-4 hover:underline">
-                  سياسة الخصوصية
-                </Link>
-                .
-              </p>
+              <div className="mt-6 space-y-3 rounded-2xl border border-primary/20 bg-primary/5 px-4 py-3 text-xs leading-6 text-muted-foreground">
+                <p>
+                  انتظر دقائق حتى يتم إبلاغك أنه تم التسجيل بنجاح. بإرسال النموذج أنت توافق على{" "}
+                  <Link href="/terms" className="font-semibold text-primary underline-offset-4 hover:underline">
+                    الشروط والأحكام
+                  </Link>{" "}
+                  و{" "}
+                  <Link href="/privacy" className="font-semibold text-primary underline-offset-4 hover:underline">
+                    سياسة الخصوصية
+                  </Link>
+                  .
+                </p>
+                <p className="rounded-xl border border-primary/15 bg-background/60 px-3 py-2 text-xs">
+                  <b>موافقة ولي الأمر:</b> بإرسال هذا النموذج، أنت ولي الأمر توافق على
+                  استخدام بيانات طفلك لغرض التسجيل وإدارة الحضور والواجبات والتواصل
+                  معك بخصوص طلب التسجيل ومتابعة الطالب.
+                </p>
+              </div>
 
               <Button type="submit" size="lg" className="mt-6 w-full rounded-full px-8" disabled={submitRegistration.isPending}>
                 {submitRegistration.isPending ? <Loader2 className="me-2 h-5 w-5 animate-spin" /> : <Send className="me-2 h-5 w-5" />}

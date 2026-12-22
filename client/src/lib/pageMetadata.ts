@@ -41,12 +41,12 @@ export function metadataForPath(pathname: string): PageMetadata {
     };
   }
 
-  if (path === "/courses") {
+  if (path === "/courses" || path === "/courses/python") {
     return {
       title: "الكورسات | iDeveloper Academy",
       description:
         "كورسات Scratch وRobotics وWeb وPython للأطفال من 6 إلى 17 سنة في أكاديمية iDeveloper ببنها.",
-      canonicalPath: path,
+      canonicalPath: "/courses",
     };
   }
 

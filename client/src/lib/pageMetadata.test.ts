@@ -38,6 +38,9 @@ describe("route metadata", () => {
     expect(new Set(titles).size).toBe(paths.length);
     expect(new Set(canonicals).size).toBe(paths.length);
     expect(metadataForPath("/courses").canonicalPath).toBe("/courses");
+    expect(metadataForPath("/courses/python")).toEqual(
+      metadataForPath("/courses"),
+    );
     expect(metadataForPath("/").title).toContain("iDeveloper Academy");
   });
 

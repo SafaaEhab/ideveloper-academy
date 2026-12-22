@@ -1,7 +1,36 @@
 import type { Express, Request, Response } from "express";
-import { getAssignmentFile, getInstructorByUserId, getStudentById, isGroupAuthorizedForInstructor } from "../db";
+import {
+  assignmentTargetsStudent,
+  getAssignmentAttachment,
+  getAssignmentFile,
+  getInstructorByUserId,
+  getStudentById,
+  isGroupAuthorizedForInstructor,
+} from "../db";
 import { sdk } from "./sdk";
 import { readStudentSessionFromRequest } from "./studentSession";
+
+async function isAdminOrGroupInstructor(
+  req: Request,
+  groupId: number,
+): Promise<boolean> {
+  try {
+    const user = await sdk.authenticateRequest(req);
+    if (user?.role === "admin") return true;
+    if (user?.role === "instructor") {
+      const instructor = await getInstructorByUserId(user.id);
+      if (
+        instructor?.active &&
+        (await isGroupAuthorizedForInstructor(instructor.id, groupId))
+      ) {
+        return true;
+      }
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
 
 /**
  * Private download endpoint for assignment attachments.
@@ -14,12 +43,12 @@ export function registerAssignmentFileRoutes(app: Express): void {
   app.get("/api/assignment-files/:id", async (req: Request, res: Response) => {
     const fileId = Number(req.params.id);
     if (!Number.isInteger(fileId) || fileId <= 0) {
-      res.status(400).json({ error: "Invalid file id" });
+      res.status(400).json({ error: "رقم الملف غير صحيح" });
       return;
     }
     const row = await getAssignmentFile(fileId);
     if (!row) {
-      res.status(404).json({ error: "File not found" });
+      res.status(404).json({ error: "الملف غير موجود" });
       return;
     }
 
@@ -53,7 +82,7 @@ export function registerAssignmentFileRoutes(app: Express): void {
 
     if (!allowed) {
       // The same answer for "not yours" and "does not exist" avoids leaking ids.
-      res.status(404).json({ error: "File not found" });
+      res.status(404).json({ error: "الملف غير موجود" });
       return;
     }
 
@@ -61,13 +90,63 @@ export function registerAssignmentFileRoutes(app: Express): void {
     try {
       bytes = Buffer.from(row.file.dataBase64, "base64");
     } catch {
-      res.status(500).json({ error: "File could not be read" });
+      res.status(500).json({ error: "تعذّرت قراءة الملف" });
       return;
     }
 
+    const inline =
+      String(req.query.inline ?? "") === "1" &&
+      row.file.mimeType.startsWith("image/");
     res.setHeader("Content-Type", row.file.mimeType);
     res.setHeader("Content-Length", String(bytes.length));
-    res.setHeader("Content-Disposition", `attachment; filename*=UTF-8''${encodeURIComponent(row.file.originalName)}`);
+    res.setHeader(
+      "Content-Disposition",
+      `${inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(row.file.originalName)}`,
+    );
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Cache-Control", "private, no-store");
+    res.send(bytes);
+  });
+
+  app.get("/api/assignment-attachments/:id", async (req: Request, res: Response) => {
+    const attachmentId = Number(req.params.id);
+    if (!Number.isInteger(attachmentId) || attachmentId <= 0) {
+      res.status(400).json({ error: "رقم المرفق غير صحيح" });
+      return;
+    }
+    const row = await getAssignmentAttachment(attachmentId);
+    if (!row) {
+      res.status(404).json({ error: "المرفق غير موجود" });
+      return;
+    }
+    let allowed = await isAdminOrGroupInstructor(req, row.assignment.groupId);
+    if (!allowed) {
+      const studentId = await readStudentSessionFromRequest(req);
+      if (studentId != null) {
+        const profile = await getStudentById(studentId, { activeOnly: true });
+        if (
+          profile &&
+          profile.groupId === row.assignment.groupId &&
+          (profile.courses as string[]).includes(row.assignment.course) &&
+          row.assignment.status === "published" &&
+          row.assignment.active &&
+          assignmentTargetsStudent(row.assignment, studentId)
+        ) {
+          allowed = true;
+        }
+      }
+    }
+    if (!allowed) {
+      res.status(404).json({ error: "المرفق غير موجود" });
+      return;
+    }
+    const bytes = Buffer.from(row.attachment.dataBase64, "base64");
+    res.setHeader("Content-Type", row.attachment.mimeType);
+    res.setHeader("Content-Length", String(bytes.length));
+    res.setHeader(
+      "Content-Disposition",
+      `${row.attachment.kind === "image" ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(row.attachment.originalName)}`,
+    );
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Cache-Control", "private, no-store");
     res.send(bytes);

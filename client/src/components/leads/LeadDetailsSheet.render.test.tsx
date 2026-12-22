@@ -27,7 +27,6 @@ const state = vi.hoisted(() => ({
     internalNotes: null,
     source: "website",
     duplicateAttempts: 0,
-    whatsAppOptOut: false,
     assignedEmployeeId: null,
     assignedEmployeeName: null,
     registrationDate: new Date("2026-11-09T10:00:00Z"),
@@ -36,9 +35,17 @@ const state = vi.hoisted(() => ({
     convertedStudentId: null,
     convertedStudent: null,
     googleSheetSyncStatus: "synced",
-    googleSheetSyncError: null,
+    googleSheetSyncError: null as string | null,
     isOverdue: false,
-    activities: [],
+    activities: [] as Array<{
+      id: number;
+      type: string;
+      note: string | null;
+      createdAt: Date;
+      employeeName: string | null;
+      previousStatus?: string | null;
+      newStatus?: string | null;
+    }>,
   },
 }));
 
@@ -55,6 +62,7 @@ vi.mock("@/lib/trpc", () => ({
         list: { invalidate: vi.fn() },
         detail: { invalidate: vi.fn() },
       },
+      admin: { stats: { invalidate: vi.fn() } },
     }),
     leads: {
       detail: { useQuery: () => ({ data: state.lead, isError: false }) },
@@ -73,12 +81,16 @@ vi.mock("sonner", () => ({
 }));
 
 import LeadDetailsSheet from "@/components/leads/LeadDetailsSheet";
+import { formatLeadDate } from "@/components/leads/leadsUi";
 
 describe("LeadDetailsSheet not-interested details", () => {
   let container: HTMLDivElement;
   let root: Root;
 
   beforeEach(() => {
+    state.lead.googleSheetSyncStatus = "synced";
+    state.lead.googleSheetSyncError = null;
+    state.lead.activities = [];
     container = document.createElement("div");
     document.body.appendChild(container);
     root = createRoot(container);
@@ -102,5 +114,62 @@ describe("LeadDetailsSheet not-interested details", () => {
     expect(text).toContain("السعر");
     expect(text).toContain("تفاصيل السبب");
     expect(text).toContain("The family asked us to call after Ramadan.");
+  });
+
+  it("hides server environment variable names in the failed-sync banner", () => {
+    state.lead.googleSheetSyncStatus = "failed";
+    state.lead.googleSheetSyncError =
+      "Google Sheets غير مهيأ. المتغيرات الناقصة: GOOGLE_SHEETS_SERVICE_ACCOUNT_EMAIL, GOOGLE_SHEETS_PRIVATE_KEY, GOOGLE_SHEETS_SPREADSHEET_ID";
+    act(() =>
+      root.render(
+        <LeadDetailsSheet leadId={7} open onOpenChange={() => {}} />,
+      ),
+    );
+    const text = document.body.textContent ?? "";
+    expect(text).toContain("لم تُنسخ إلى Google Sheets");
+    expect(text).toContain("Google Sheets غير مهيأ بعد");
+    expect(text).not.toMatch(/GOOGLE_SHEETS_|GOOGLE_/);
+  });
+
+  it("sanitizes historical sync-failure activity notes while keeping dates and new entries", () => {
+    const legacyAt = new Date("2026-12-14T18:50:49.000Z");
+    const createdAfterFixAt = new Date("2026-12-17T13:55:21.000Z");
+    state.lead.activities = [
+      {
+        id: 10,
+        type: "created",
+        note: "تم تسجيل العميل من الموقع الإلكتروني.",
+        createdAt: new Date("2026-12-14T18:50:00.000Z"),
+        employeeName: null,
+      },
+      {
+        id: 11,
+        type: "sheet_sync_failed",
+        note: "لم تُنسخ إلى Google Sheets. السبب: Google Sheets غير مهيأ — GOOGLE_SHEETS_SERVICE_ACCOUNT_EMAIL, GOOGLE_SHEETS_PRIVATE_KEY, GOOGLE_SHEETS_SPREADSHEET_ID",
+        createdAt: legacyAt,
+        employeeName: null,
+      },
+      {
+        id: 12,
+        type: "sheet_sync_failed",
+        note: "لم تُنسخ إلى Google Sheets. السبب: Google Sheets غير مهيأ بعد.",
+        createdAt: createdAfterFixAt,
+        employeeName: null,
+      },
+    ];
+    act(() =>
+      root.render(
+        <LeadDetailsSheet leadId={7} open onOpenChange={() => {}} />,
+      ),
+    );
+    const text = document.body.textContent ?? "";
+    expect(text).toContain("سجل النشاط والتواصل");
+    expect(text).toContain("Google Sheets غير مهيأ بعد");
+    expect(text).not.toMatch(/GOOGLE_SHEETS_|GOOGLE_/);
+    // The historical entries keep their original timestamps and surrounding note.
+    expect(text).toContain(formatLeadDate(legacyAt));
+    expect(text).toContain(formatLeadDate(createdAfterFixAt));
+    expect(text).toContain("تم تسجيل العميل من الموقع الإلكتروني.");
+    expect(document.querySelectorAll("ol > li")).toHaveLength(3);
   });
 });

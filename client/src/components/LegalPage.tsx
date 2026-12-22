@@ -33,7 +33,9 @@ export default function LegalPage({ title, subtitle, intro, sections, contactNot
             </div>
           </Reveal>
           <Reveal delay={70}>
-            <h1 className="mt-6 text-3xl font-extrabold tracking-tight md:text-5xl">{title}</h1>
+            <h1 className="mt-6 text-3xl font-extrabold tracking-tight text-foreground md:text-5xl">
+              {title}
+            </h1>
           </Reveal>
           <Reveal delay={140}>
             <p className="mt-4 max-w-2xl text-sm leading-8 text-muted-foreground md:text-base">{subtitle}</p>
@@ -50,8 +52,8 @@ export default function LegalPage({ title, subtitle, intro, sections, contactNot
           <div className="mt-10 space-y-8">
             {sections.map((section, index) => (
               <Reveal key={section.heading} delay={Math.min(index * 60, 240)}>
-                <article className="rounded-3xl border border-border bg-card/60 p-6 md:p-7">
-                  <h2 className="text-lg font-bold">{section.heading}</h2>
+                <article className="rounded-3xl border border-border bg-card/60 p-6 text-foreground md:p-7">
+                  <h2 className="text-lg font-bold text-foreground">{section.heading}</h2>
                   {section.body && (
                     <p className="mt-3 text-sm leading-8 text-muted-foreground">{section.body}</p>
                   )}

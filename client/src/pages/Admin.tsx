@@ -9,7 +9,6 @@ import {
   FileSpreadsheet,
   LayoutDashboard,
   Megaphone,
-  MessageSquare,
   Plus,
   Search,
   ShieldCheck,
@@ -23,19 +22,26 @@ import AchievementsManager from "@/components/AchievementsManager";
 import AdminGate from "@/components/AdminGate";
 import AdminAnalytics from "@/components/performance/AdminAnalytics";
 import AnnouncementManager from "@/components/AnnouncementManager";
-import AccountsManager from "@/components/accounts/AccountsManager";
 import BackupManager from "@/components/BackupManager";
 import CoursesManager from "@/components/CoursesManager";
 import DashboardLayout from "@/components/DashboardLayout";
 import InstructorsManager from "@/components/InstructorsManager";
 import LeadsManager from "@/components/leads/LeadsManager";
+import PaymentRemindersPanel from "@/components/PaymentRemindersPanel";
 import WaitingListManager from "@/components/WaitingListManager";
-import MessagingManager from "@/components/messaging/MessagingManager";
 import ScheduleCalendar from "@/components/ScheduleCalendar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -59,6 +65,7 @@ import { trpc, LIVE_REFETCH_INTERVAL } from "@/lib/trpc";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { useDocumentLocale } from "@/hooks/useDocumentLocale";
 import { PHONE_VALIDATION_MESSAGE, validatePhone } from "@shared/validation";
+import { parseAmountToMinor, formatMinorPlain } from "@shared/money";
 import "@/styles/admin.css";
 
 /** Admin phone fields accept digits only; letters and punctuation never reach
@@ -68,7 +75,40 @@ function digitsOnly(value: string, maxLength = 13): string {
   return value.replace(/\D/g, "").slice(0, maxLength);
 }
 
-type Course = "Scratch" | "Robotics" | "Web" | "Python";
+type StudentForm = {
+  name: string;
+  email: string;
+  phone: string;
+  groupId: string;
+  status: StudentStatus;
+  courses: Course[];
+  nextPaymentDate: string;
+  nextPaymentAmount: string;
+  nextPaymentNote: string;
+};
+
+const EMPTY_STUDENT_FORM: StudentForm = {
+  name: "",
+  email: "",
+  phone: "",
+  groupId: "",
+  status: "active",
+  courses: ["Python"],
+  nextPaymentDate: "",
+  nextPaymentAmount: "",
+  nextPaymentNote: "",
+};
+
+function amountFromInput(value: string) {
+  const trimmed = value.trim();
+  if (!trimmed) return { ok: true as const, minor: null as number | null, error: "" };
+  const parsed = parseAmountToMinor(trimmed);
+  return parsed.ok
+    ? { ok: true as const, minor: parsed.minor, error: "" }
+    : { ok: false as const, minor: null as number | null, error: parsed.error };
+}
+
+type Course = "Scratch" | "Robotics" | "Web" | "Python" | "Grade10";
 type StudentStatus = "active" | "paused";
 type AdminTab =
   | "overview"
@@ -79,14 +119,12 @@ type AdminTab =
   | "schedule"
   | "courses"
   | "leads"
-  | "messaging"
-  | "accounts"
   | "achievements"
   | "announcements"
   | "backup"
   | "admins";
 
-const COURSES: Course[] = ["Scratch", "Robotics", "Web", "Python"];
+const COURSES: Course[] = ["Scratch", "Robotics", "Web", "Python", "Grade10"];
 const ADMIN_TABS: AdminTab[] = [
   "overview",
   "analytics",
@@ -96,8 +134,6 @@ const ADMIN_TABS: AdminTab[] = [
   "schedule",
   "courses",
   "leads",
-  "messaging",
-  "accounts",
   "achievements",
   "announcements",
   "backup",
@@ -109,6 +145,7 @@ const COURSE_LABELS: Record<Course, string> = {
   Robotics: "Robotics",
   Web: "Web Development",
   Python: "Python",
+  Grade10: "أولى بكالوريا",
 };
 
 /** A small colour cue per course, used by the student table chips. */
@@ -117,6 +154,7 @@ const COURSE_DOT_TONES: Record<Course, string> = {
   Robotics: "bg-sky-500",
   Web: "bg-violet-500",
   Python: "bg-emerald-500",
+  Grade10: "bg-teal-500",
 };
 
 const STUDENT_STATUS_LABELS: Record<StudentStatus, string> = {
@@ -209,18 +247,11 @@ export default function Admin() {
 
   const [studentId, setStudentId] = useState<number | null>(null);
   const [studentSearch, setStudentSearch] = useState("");
-  const [studentForm, setStudentForm] = useState({
-    name: "",
-    email: "",
-    phone: "",
-    groupId: "",
-    status: "active" as StudentStatus,
-    courses: ["Python"] as Course[],
-  });
-  const [selectedStudentIds, setSelectedStudentIds] = useState<Set<number>>(
-    () => new Set(),
-  );
-  const [selectingStudents, setSelectingStudents] = useState(false);
+  const [studentForm, setStudentForm] = useState<StudentForm>(() => ({ ...EMPTY_STUDENT_FORM }));
+  const [archiveTarget, setArchiveTarget] = useState<{
+    id: number;
+    name: string;
+  } | null>(null);
 
   const stats = trpc.admin.stats.useQuery(undefined, {
     retry: false,
@@ -231,6 +262,10 @@ export default function Admin() {
     retry: false,
     enabled: isAdmin,
     refetchInterval: LIVE_REFETCH_INTERVAL,
+  });
+  const archivedStudents = trpc.admin.archivedStudents.useQuery(undefined, {
+    retry: false,
+    enabled: isAdmin,
   });
   const groups = trpc.admin.groups.useQuery(undefined, {
     retry: false,
@@ -285,21 +320,19 @@ export default function Admin() {
 
   const resetStudent = () => {
     setStudentId(null);
-    setStudentForm({
-      name: "",
-      email: "",
-      phone: "",
-      groupId: "",
-      status: "active",
-      courses: ["Python"],
-    });
+    setStudentForm({ ...EMPTY_STUDENT_FORM, courses: ["Python"] });
+  };
+  const invalidateStudentViews = () => {
+    utils.admin.students.invalidate();
+    utils.admin.archivedStudents.invalidate();
+    utils.admin.stats.invalidate();
+    utils.admin.paymentReminders.invalidate();
   };
   const createStudent = trpc.admin.createStudent.useMutation({
     onSuccess: data => {
       toast.success(`تم إنشاء الطالب — كود الدخول: ${data.accessCode}`);
       resetStudent();
-      utils.admin.students.invalidate();
-      utils.admin.stats.invalidate();
+      invalidateStudentViews();
     },
     onError: e => toast.error(e.message),
   });
@@ -307,15 +340,23 @@ export default function Admin() {
     onSuccess: () => {
       toast.success("تم تحديث بيانات الطالب");
       resetStudent();
-      utils.admin.students.invalidate();
+      invalidateStudentViews();
     },
     onError: e => toast.error(e.message),
   });
   const deleteStudent = trpc.admin.deleteStudent.useMutation({
+    onSuccess: (_result, variables) => {
+      toast.success("تمت أرشفة الطالب ويمكن استرجاعه لاحقًا");
+      setArchiveTarget(null);
+      if (studentId === variables.id) resetStudent();
+      invalidateStudentViews();
+    },
+    onError: e => toast.error(e.message),
+  });
+  const restoreStudent = trpc.admin.restoreStudent.useMutation({
     onSuccess: () => {
-      toast.success("تم حذف الطالب");
-      utils.admin.students.invalidate();
-      utils.admin.stats.invalidate();
+      toast.success("تم استرجاع الطالب");
+      invalidateStudentViews();
     },
     onError: e => toast.error(e.message),
   });
@@ -335,29 +376,14 @@ export default function Admin() {
       groupId: student.groupId ? String(student.groupId) : "",
       status: student.status,
       courses: student.courses?.length ? student.courses : ["Python"],
+      nextPaymentDate: student.nextPaymentDate ?? "",
+      nextPaymentAmount:
+        student.nextPaymentAmountMinor != null
+          ? formatMinorPlain(student.nextPaymentAmountMinor)
+          : "",
+      nextPaymentNote: student.nextPaymentNote ?? "",
     });
     window.scrollTo({ top: 0, behavior: "smooth" });
-  };
-  const toggleStudent = (id: number) =>
-    setSelectedStudentIds(current => {
-      const next = new Set(current);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  const selectAllStudents = async () => {
-    setSelectingStudents(true);
-    try {
-      const result = await utils.messaging.recipients.ids.fetch({
-        source: "students",
-      });
-      setSelectedStudentIds(new Set(result.ids));
-      toast.success(`تم تحديد ${result.total} طالباً`);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "تعذر تحديد الطلاب");
-    } finally {
-      setSelectingStudents(false);
-    }
   };
   const filteredStudents = useMemo(() => {
     const term = studentSearch.trim().toLowerCase();
@@ -370,6 +396,38 @@ export default function Admin() {
         student.accessCode?.toLowerCase().includes(term),
     );
   }, [students.data, studentSearch]);
+  const amountState = studentForm.nextPaymentDate
+    ? amountFromInput(studentForm.nextPaymentAmount)
+    : { ok: true as const, minor: null as number | null, error: "" };
+  const canSubmitStudent =
+    studentForm.name.trim().length >= 2 &&
+    validatePhone(studentForm.phone).ok &&
+    studentForm.courses.length > 0 &&
+    amountState.ok &&
+    !createStudent.isPending &&
+    !updateStudent.isPending;
+  const studentPayload = () => ({
+    name: studentForm.name,
+    email: studentForm.email,
+    phone: studentForm.phone,
+    groupId: studentForm.groupId ? Number(studentForm.groupId) : null,
+    status: studentForm.status,
+    courses: studentForm.courses,
+    nextPaymentDate: studentForm.nextPaymentDate || null,
+    nextPaymentAmountMinor:
+      studentForm.nextPaymentDate && amountState.ok ? amountState.minor : null,
+    nextPaymentNote: studentForm.nextPaymentDate
+      ? studentForm.nextPaymentNote.trim() || null
+      : null,
+  });
+  const onStudentReminderDateChange = (value: string) =>
+    setStudentForm(current => ({
+      ...current,
+      nextPaymentDate: value,
+      ...(value
+        ? {}
+        : { nextPaymentAmount: "", nextPaymentNote: "" }),
+    }));
 
   if (loading) {
     return (
@@ -413,29 +471,31 @@ export default function Admin() {
             <div className="admin-hero-aside">
               <div className="admin-hero-stat">
                 <span>عملاء جدد</span>
-                <b className="admin-number">{stats.data?.newLeads ?? 0}</b>
+                <b className="admin-number">{stats.data ? stats.data.newLeads : "—"}</b>
               </div>
               <div className="admin-hero-stat">
                 <span>مجموعات نشطة</span>
-                <b className="admin-number">{stats.data?.groups ?? 0}</b>
+                <b className="admin-number">{stats.data ? stats.data.groups : "—"}</b>
               </div>
               <div className="admin-hero-stat">
                 <span>طلاب نشطون</span>
-                <b className="admin-number">{stats.data?.active ?? 0}</b>
+                <b className="admin-number">{stats.data ? stats.data.active : "—"}</b>
               </div>
             </div>
           </section>
 
-          {(stats.data?.registrationPending ?? 0) > 0 ? (
+          <PaymentRemindersPanel />
+
+          {stats.data && stats.data.registrationPending > 0 ? (
             <button
               type="button"
               onClick={() => setTab("leads")}
               className="admin-attention"
             >
               <span>
-                {stats.data?.newLeads ?? 0} عميل جديد بانتظار المتابعة
-                {(stats.data?.overdueLeads ?? 0) > 0
-                  ? ` — ${stats.data?.overdueLeads} متأخر في الاتصال`
+                {stats.data.newLeads} عميل جديد بانتظار المتابعة
+                {stats.data.overdueLeads > 0
+                  ? ` — ${stats.data.overdueLeads} متأخر في الاتصال`
                   : ""}
               </span>
               <span className="admin-attention-pill">مراجعة</span>
@@ -467,7 +527,7 @@ export default function Admin() {
             <StatCard
               icon={ClipboardList}
               label="عملاء جدد"
-              value={stats.data?.newLeads ?? 0}
+              value={stats.data?.newLeads ?? "—"}
               hint="بانتظار المتابعة"
               tone="azure"
             />
@@ -491,7 +551,6 @@ export default function Admin() {
                   { label: "نشر إنجاز", tab: "achievements" as const, icon: Trophy },
                   { label: "إعلان للموقع", tab: "announcements" as const, icon: Megaphone },
                   { label: "نسخة Google Sheet", tab: "backup" as const, icon: FileSpreadsheet },
-                  { label: "المراسلة الجماعية", tab: "messaging" as const, icon: MessageSquare },
                 ].map(action => (
                   <button
                     key={action.tab + action.label}
@@ -631,33 +690,101 @@ export default function Admin() {
                     ))}
                   </div>
                 </div>
+                <div className="space-y-3 rounded-2xl border border-border/70 bg-background/40 p-3.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <p className="text-sm font-semibold">تذكير الدفع القادم</p>
+                      <p className="mt-0.5 text-[11px] leading-5 text-muted-foreground">
+                        اختياري — يظهر في «تذكيرات المصاريف» عند الاستحقاق خلال 3 أيام أو اليوم أو التأخر.
+                      </p>
+                    </div>
+                    {studentForm.nextPaymentDate ||
+                    studentForm.nextPaymentAmount ||
+                    studentForm.nextPaymentNote ? (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="shrink-0 px-2 text-xs"
+                        onClick={() =>
+                          setStudentForm(current => ({
+                            ...current,
+                            nextPaymentDate: "",
+                            nextPaymentAmount: "",
+                            nextPaymentNote: "",
+                          }))
+                        }
+                      >
+                        مسح التذكير
+                      </Button>
+                    ) : null}
+                  </div>
+                  <Field label="تاريخ الدفع القادم" hint="اختياري">
+                    <Input
+                      type="date"
+                      value={studentForm.nextPaymentDate}
+                      onChange={e =>
+                        onStudentReminderDateChange(e.target.value)
+                      }
+                      aria-label="تاريخ الدفع القادم"
+                    />
+                  </Field>
+                  <div className="grid grid-cols-2 gap-2">
+                    <Field label="المبلغ" hint="اختياري">
+                      <Input
+                        value={studentForm.nextPaymentAmount}
+                        onChange={e =>
+                          setStudentForm({
+                            ...studentForm,
+                            nextPaymentAmount: e.target.value,
+                          })
+                        }
+                        placeholder="مثال: 500"
+                        inputMode="decimal"
+                        dir="ltr"
+                        disabled={!studentForm.nextPaymentDate}
+                        aria-invalid={
+                          studentForm.nextPaymentDate.length > 0 && !amountState.ok
+                        }
+                      />
+                    </Field>
+                    <Field label="العملة">
+                      <div className="flex h-10 items-center rounded-xl border border-border/70 bg-muted/30 px-3 text-sm text-muted-foreground">
+                        جنيه مصري (EGP)
+                      </div>
+                    </Field>
+                  </div>
+                  {studentForm.nextPaymentDate && !amountState.ok ? (
+                    <p className="text-xs text-destructive" role="alert">
+                      {amountState.error}
+                    </p>
+                  ) : null}
+                  <Field label="ملاحظة" hint="اختيارية">
+                    <Input
+                      value={studentForm.nextPaymentNote}
+                      onChange={e =>
+                        setStudentForm({
+                          ...studentForm,
+                          nextPaymentNote: e.target.value,
+                        })
+                      }
+                      maxLength={500}
+                      disabled={!studentForm.nextPaymentDate}
+                      placeholder="مثال: اشتراك شهر ديسمبر"
+                    />
+                  </Field>
+                </div>
                 <Button
                   className="h-11 w-full rounded-xl"
-                  disabled={
-                    studentForm.name.trim().length < 2 ||
-                    !validatePhone(studentForm.phone).ok ||
-                    !studentForm.courses.length ||
-                    createStudent.isPending ||
-                    updateStudent.isPending
-                  }
-                  onClick={() =>
-                    studentId
-                      ? updateStudent.mutate({
-                          id: studentId,
-                          ...studentForm,
-                          groupId: studentForm.groupId
-                            ? Number(studentForm.groupId)
-                            : null,
-                          courses: studentForm.courses,
-                        })
-                      : createStudent.mutate({
-                          ...studentForm,
-                          groupId: studentForm.groupId
-                            ? Number(studentForm.groupId)
-                            : null,
-                          courses: studentForm.courses,
-                        })
-                  }
+                  disabled={!canSubmitStudent}
+                  onClick={() => {
+                    const payload = studentPayload();
+                    if (studentId) {
+                      updateStudent.mutate({ id: studentId, ...payload });
+                    } else {
+                      createStudent.mutate(payload);
+                    }
+                  }}
                 >
                   {createStudent.isPending || updateStudent.isPending
                     ? "جارٍ الحفظ…"
@@ -681,7 +808,10 @@ export default function Admin() {
             <CardHeader className="gap-3">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <CardTitle className="text-base">
-                  الطلاب <span className="text-muted-foreground">({students.data?.length ?? 0})</span>
+                  الطلاب{" "}
+                  <span className="text-muted-foreground">
+                    ({students.data ? students.data.length : "—"})
+                  </span>
                 </CardTitle>
                 <div className="relative w-full sm:w-64">
                   <Search className="pointer-events-none absolute inset-y-0 start-3 my-auto h-4 w-4 text-muted-foreground" />
@@ -692,25 +822,6 @@ export default function Admin() {
                     className="ps-9"
                   />
                 </div>
-              </div>
-              <div className="flex flex-wrap items-center gap-2 rounded-xl border border-primary/15 bg-primary/5 p-2.5 text-xs">
-                <span className="font-bold">المحددون: {selectedStudentIds.size}</span>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={selectingStudents}
-                  onClick={selectAllStudents}
-                >
-                  {selectingStudents ? "جارٍ التحديد…" : "تحديد كل الطلاب"}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={!selectedStudentIds.size}
-                  onClick={() => setSelectedStudentIds(new Set())}
-                >
-                  مسح التحديد
-                </Button>
               </div>
             </CardHeader>
             <CardContent>
@@ -739,27 +850,6 @@ export default function Admin() {
                   <Table>
                     <TableHeader>
                       <TableRow>
-                        <TableHead className="w-10">
-                          <Checkbox
-                            aria-label="تحديد كل الطلاب المعروضين"
-                            checked={
-                              filteredStudents.length > 0 &&
-                              filteredStudents.every((student: any) =>
-                                selectedStudentIds.has(student.id),
-                              )
-                            }
-                            onCheckedChange={value =>
-                              setSelectedStudentIds(current => {
-                                const next = new Set(current);
-                                for (const student of filteredStudents) {
-                                  if (value) next.add(student.id);
-                                  else next.delete(student.id);
-                                }
-                                return next;
-                              })
-                            }
-                          />
-                        </TableHead>
                         <TableHead>الطالب</TableHead>
                         <TableHead>المجموعة</TableHead>
                         <TableHead>الكورسات</TableHead>
@@ -769,13 +859,6 @@ export default function Admin() {
                     <TableBody>
                       {filteredStudents.map((student: any) => (
                         <TableRow key={student.id}>
-                          <TableCell>
-                            <Checkbox
-                              aria-label={`تحديد ${student.name}`}
-                              checked={selectedStudentIds.has(student.id)}
-                              onCheckedChange={() => toggleStudent(student.id)}
-                            />
-                          </TableCell>
                           <TableCell>
                             <div className="flex items-center gap-2">
                               <span className="flex h-9 w-9 items-center justify-center rounded-full bg-primary/10 text-xs font-bold text-primary">
@@ -818,12 +901,13 @@ export default function Admin() {
                                     size="icon"
                                     variant="ghost"
                                     className="h-7 w-7 text-destructive"
-                                    aria-label={`حذف ${student.name}`}
-                                    onClick={() => {
-                                      if (window.confirm(`هل تريد حذف ${student.name}؟`)) {
-                                        deleteStudent.mutate({ id: student.id });
-                                      }
-                                    }}
+                                    aria-label={`أرشفة ${student.name}`}
+                                    onClick={() =>
+                                      setArchiveTarget({
+                                        id: student.id,
+                                        name: student.name,
+                                      })
+                                    }
                                   >
                                     <Trash2 className="h-3.5 w-3.5" />
                                   </Button>
@@ -869,6 +953,36 @@ export default function Admin() {
                   </Table>
                 </div>
               )}
+              {(archivedStudents.data ?? []).length > 0 ? (
+                <div className="mt-6 rounded-2xl border border-border/70 p-4">
+                  <h3 className="mb-3 text-sm font-bold text-muted-foreground">
+                    الطلاب المؤرشفون ({archivedStudents.data?.length})
+                  </h3>
+                  <div className="space-y-2">
+                    {(archivedStudents.data ?? []).map((student: any) => (
+                      <div
+                        key={student.id}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/60 bg-muted/20 px-3 py-2 text-sm"
+                      >
+                        <div>
+                          <span className="font-semibold">{student.name}</span>
+                          <span className="ms-2 text-xs text-muted-foreground" dir="ltr">
+                            {student.phone || "—"}
+                          </span>
+                        </div>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={restoreStudent.isPending}
+                          onClick={() => restoreStudent.mutate({ id: student.id })}
+                        >
+                          استرجاع
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
             </CardContent>
           </Card>
         </div>
@@ -879,8 +993,6 @@ export default function Admin() {
       {tab === "schedule" && <ScheduleCalendar />}
       {tab === "courses" && <CoursesManager />}
       {tab === "leads" && <LeadsManager />}
-      {tab === "messaging" && <MessagingManager />}
-      {tab === "accounts" && <AccountsManager />}
       {tab === "analytics" && <AdminAnalytics />}
       {tab === "achievements" && <AchievementsManager />}
       {tab === "announcements" && <AnnouncementManager />}
@@ -978,17 +1090,27 @@ export default function Admin() {
                         className="flex items-center justify-between gap-4 rounded-xl border border-border/70 bg-background/50 p-3.5"
                       >
                         <div className="min-w-0">
-                          <div className="truncate font-semibold" dir="ltr">{entry.email}</div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="truncate font-semibold" dir="ltr">{entry.email}</span>
+                            {entry.email.toLowerCase() === (user?.email ?? "").toLowerCase() ? (
+                              <Badge variant="outline" className="text-[10px]">أنت</Badge>
+                            ) : null}
+                          </div>
                           <div className="mt-1 text-[11px] text-muted-foreground">
                             {entry.locked
-                              ? "مثبّت في ADMIN_EMAILS"
+                              ? entry.isOwner
+                                ? "حساب المالك المثبّت — يملك صلاحية الوصول دائماً"
+                                : "صلاحية مثبّتة في إعدادات الخادم"
                               : entry.invitedBy
                                 ? `دعوة من ${entry.invitedBy}`
                                 : "مدعو"}
+                            {entry.createdAt ? ` · ${formatDate(entry.createdAt)}` : ""}
                           </div>
                         </div>
                         {entry.locked ? (
-                          <Badge variant="secondary">المالك</Badge>
+                          <Badge variant="secondary">
+                            {entry.isOwner ? (entry.email.toLowerCase() === (user?.email ?? "").toLowerCase() ? "المالك (أنت)" : "المالك") : "مثبّت"}
+                          </Badge>
                         ) : (
                           <Button
                             variant="ghost"
@@ -1016,6 +1138,47 @@ export default function Admin() {
           </div>
         </div>
       )}
+
+      <Dialog
+        open={Boolean(archiveTarget)}
+        onOpenChange={open => {
+          if (!open && !deleteStudent.isPending) setArchiveTarget(null);
+        }}
+      >
+        <DialogContent dir="rtl" className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>أرشفة الطالب؟</DialogTitle>
+            <DialogDescription>
+              سيتم نقل <b>{archiveTarget?.name ?? "الطالب"}</b> إلى الطلاب
+              المؤرشفين وإخفاؤه من قائمة الطلاب النشطين ومن تذكيرات المصاريف.
+              يمكنك استرجاعه في أي وقت من قسم «الطلاب المؤرشفون».
+            </DialogDescription>
+          </DialogHeader>
+          <p className="text-sm leading-7 text-muted-foreground">
+            البيانات والسجل الدراسي يبقيان محفوظين، ولا يتم حذف الطالب نهائيًا.
+          </p>
+          <DialogFooter className="gap-2 sm:justify-start">
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={deleteStudent.isPending}
+              onClick={() => {
+                if (archiveTarget) deleteStudent.mutate({ id: archiveTarget.id });
+              }}
+            >
+              {deleteStudent.isPending ? "جارٍ الأرشفة…" : "تأكيد الأرشفة"}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={deleteStudent.isPending}
+              onClick={() => setArchiveTarget(null)}
+            >
+              إلغاء
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </DashboardLayout>
   );
 }

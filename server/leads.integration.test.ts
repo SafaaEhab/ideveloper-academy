@@ -5,6 +5,7 @@ import { appRouter } from "./routers";
 import { getDb } from "./db";
 import type { TrpcContext } from "./_core/context";
 import {
+  academySettings,
   leadActivities,
   leadDedupeLocks,
   leadStaff,
@@ -224,6 +225,9 @@ suite("Phase 1 leads integration", () => {
     if (createdUserIds.length > 0) {
       await db.delete(users).where(inArray(users.id, createdUserIds));
     }
+    await db
+      .delete(academySettings)
+      .where(eq(academySettings.key, "leads.overdueHours"));
   });
 
   it("persists a valid public registration with server-owned fields", async () => {
@@ -304,6 +308,8 @@ suite("Phase 1 leads integration", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0].duplicateAttempts).toBe(1);
     expect(rows[0].lastDuplicateAt).toBeInstanceOf(Date);
+    expect(rows[0].lastContactDate).toBeInstanceOf(Date);
+    expect(rows[0].customerNotes).toContain("تسجيل مكرر");
     expect(rows[0].customerNotes).toContain("محاولة تسجيل مكررة");
 
     const activityRows = await db
@@ -431,6 +437,30 @@ suite("Phase 1 leads integration", () => {
     expect(result.counters.overdue).toBeGreaterThan(0);
   }, 30_000);
 
+  it("lets an admin change the overdue threshold from the dashboard", async () => {
+    const caller = appRouter.createCaller(adminContext);
+    await expect(
+      caller.leads.setOverdueHours({ hours: 6 })
+    ).resolves.toEqual({ success: true, overdueHours: 6 });
+    const updated = await caller.leads.list({ page: 1, pageSize: 20 });
+    expect(updated.thresholdHours).toBe(6);
+
+    await expect(
+      caller.leads.setOverdueHours({ hours: 0 })
+    ).rejects.toBeTruthy();
+    await expect(
+      appRouter.createCaller(staffOneContext).leads.setOverdueHours({ hours: 12 })
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+
+    const db = await getDb();
+    if (!db) throw new Error("Database unavailable");
+    await db
+      .delete(academySettings)
+      .where(eq(academySettings.key, "leads.overdueHours"));
+    const reset = await caller.leads.list({ page: 1, pageSize: 20 });
+    expect(reset.thresholdHours).toBe(24);
+  }, 30_000);
+
   it("converts a lead to one student, sets subscribed, and prevents duplicate conversion", async () => {
     const db = await getDb();
     if (!db) throw new Error("Database unavailable");
@@ -550,5 +580,33 @@ suite("Phase 1 leads integration", () => {
     ]) {
       expect(columnNames).toContain(column);
     }
+  }, 30_000);
+
+  it("sanitizes historical sync-failure activity notes without changing their dates", async () => {
+    const db = await getDb();
+    if (!db) throw new Error("Database unavailable");
+    const createdAt = new Date("2026-12-14T18:50:49.000Z");
+    await db.insert(leadActivities).values({
+      leadId: leadOneId,
+      type: "sheet_sync_failed",
+      note: "لم تُنسخ إلى Google Sheets. السبب: Google Sheets غير مهيأ — GOOGLE_SHEETS_SERVICE_ACCOUNT_EMAIL, GOOGLE_SHEETS_PRIVATE_KEY, GOOGLE_SHEETS_SPREADSHEET_ID",
+      createdAt,
+    });
+    const caller = appRouter.createCaller(adminContext);
+    const detail = await caller.leads.detail({ id: leadOneId });
+    const legacy = detail.activities.find(
+      item =>
+        item.type === "sheet_sync_failed" &&
+        item.note?.includes("لم تُنسخ إلى Google Sheets"),
+    );
+    expect(legacy).toBeDefined();
+    expect(legacy?.note).toBe(
+      "لم تُنسخ إلى Google Sheets. السبب: Google Sheets غير مهيأ بعد.",
+    );
+    expect(legacy?.note).not.toMatch(/GOOGLE_/);
+    expect(legacy?.createdAt).toBeInstanceOf(Date);
+    expect((legacy?.createdAt as Date).toISOString()).toBe(
+      createdAt.toISOString(),
+    );
   }, 30_000);
 });

@@ -78,9 +78,9 @@ function decodeDataUrl(dataUrl: string): { bytes: Buffer; mime: string } {
   const match = /^data:([a-z0-9.+/-]+);base64,(.+)$/i.exec(dataUrl.trim());
   if (!match) throw new Error("That file could not be read — pick an image from your device.");
   const mime = match[1].toLowerCase();
-  if (!ALLOWED_MIME.test(mime)) throw new Error("Only images are allowed (PNG, JPEG, WebP, GIF or AVIF).");
+  if (!ALLOWED_MIME.test(mime)) throw new Error("الصور فقط مسموحة (PNG أو JPEG أو WebP أو GIF أو AVIF).");
   const bytes = Buffer.from(match[2], "base64");
-  if (!bytes.length) throw new Error("That file appears to be empty.");
+  if (!bytes.length) throw new Error("هذا الملف يبدو فارغًا.");
   if (bytes.length > MAX_BYTES) throw new Error("That image is larger than 8 MB — please use a smaller one.");
   return { bytes, mime };
 }

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+﻿import { describe, expect, it } from "vitest";
 import { JSDOM, VirtualConsole } from "jsdom";
 import {
   buildPreviewDocument,
@@ -196,8 +196,8 @@ describe("student media in the preview", () => {
     // message told a student to "save it next to index.html" — which is what
     // they had already done, and does nothing inside a browser.
     const doc = buildPreviewDocument('<img src="cake.png">');
-    expect(doc).toMatch(/Add media button/);
-    expect(doc).toMatch(/could not be opened/);
+    expect(doc).toMatch(/إضافة وسائط/);
+    expect(doc).toMatch(/تعذّر فتحه/);
     expect(doc).not.toMatch(/Save it next to index\.html/);
   });
 });
@@ -236,7 +236,7 @@ describe("a file the preview cannot load", () => {
     const note = document.querySelector(".preview-missing");
     expect(note, "nothing explained the missing file").not.toBeNull();
     expect(note!.textContent).toContain("music.mp3");
-    expect(note!.textContent).toMatch(/no file added for this name/);
+    expect(note!.textContent).toMatch(/لم يُضف ملف بهذا الاسم/);
     // The point of the lesson is the tag itself, so it must survive.
     expect(document.querySelector("audio")).toBe(player);
     expect(player.style.outline).not.toBe("");
@@ -251,14 +251,14 @@ describe("a file the preview cannot load", () => {
       .querySelector("img")!
       .dispatchEvent(new missingFile.window.Event("error"));
     expect(missingFile.window.document.querySelector(".preview-missing")!.textContent)
-      .toMatch(/no file added for this name: "cake\.png"/);
+      .toMatch(/لم يُضف ملف بهذا الاسم: "cake\.png"/);
 
     const brokenLink = open('<img src="https://example.com/gone.png">');
     brokenLink.window.document
       .querySelector("img")!
       .dispatchEvent(new brokenLink.window.Event("error"));
     expect(brokenLink.window.document.querySelector(".preview-missing")!.textContent)
-      .toMatch(/this file did not load/);
+      .toMatch(/الملف لم يُحمّل/);
     missingFile.window.close();
     brokenLink.window.close();
   });
@@ -274,7 +274,7 @@ describe("a file the preview cannot load", () => {
     const notes = [...dom.window.document.querySelectorAll(".preview-missing")].map(
       node => node.textContent ?? ""
     );
-    expect(notes.join(" ")).toMatch(/POSTER/);
+    expect(notes.join(" ")).toMatch(/صورة الغلاف/);
     expect(notes.join(" ")).toContain("images/poster.jpg");
     // The video is still there to be looked at.
     expect(dom.window.document.querySelector("video")).not.toBeNull();

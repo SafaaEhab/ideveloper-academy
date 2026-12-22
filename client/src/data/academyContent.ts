@@ -84,6 +84,12 @@ export const OFFERINGS: Offering[] = [
 export type Course = {
   slug: string;
   title: string;
+  /**
+   * The course key in the database, when it differs from the display title.
+   * Only the Baccalaureate course needs it: its title is Arabic while its
+   * catalogue/offering key is the English enum value `Grade10`.
+   */
+  name?: string;
   /** Short factual badges, e.g. "20 جلسة" and "5 شهور". */
   facts: string[];
   description: string;
@@ -136,6 +142,16 @@ export const COURSES: Course[] = [
       "من أول print() لحد حل مسائل بتفكير. المتغيرات والشروط والحلقات والقوائم، وآخر تراك مخصوص لتطبيق اللي اتعلّمه على مسائل حقيقية.",
     icon: "/curriculum/session1/hero-coding-robot.jpg",
     accent: "from-violet-500/25 to-indigo-500/5",
+  },
+  {
+    slug: "grade10",
+    title: "أولى بكالوريا — البرمجة والذكاء الاصطناعي",
+    name: "Grade10",
+    facts: ["18 جلسة", "5 مراحل"],
+    description:
+      "مراجعة شاملة لمنهج أولى بكالوريا للفصل الدراسي الأول: المعلومات وأخلاقياتها، القوانين والحقوق، أمن المعلومات، تصميم المعلومات من النظام الثنائي لتمثيل الصور، وبنية الكمبيوترات والدوائر المنطقية — بشرح مبسّط ونصوص الكتاب للحفظ.",
+    icon: "/curriculum/grade10/hero-bac-ai.jpg",
+    accent: "from-teal-500/25 to-emerald-500/5",
   },
 ];
 

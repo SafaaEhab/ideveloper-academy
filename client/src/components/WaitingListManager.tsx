@@ -20,7 +20,7 @@ import { trpc, LIVE_REFETCH_INTERVAL } from "@/lib/trpc";
 type WaitingRow = {
   id: number;
   name: string;
-  course: "Scratch" | "Robotics" | "Web" | "Python";
+  course: "Scratch" | "Robotics" | "Web" | "Python" | "Grade10";
   phone: string;
   email: string | null;
   note: string | null;

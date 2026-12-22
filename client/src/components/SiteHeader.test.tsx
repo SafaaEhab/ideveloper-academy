@@ -9,6 +9,11 @@ vi.mock("@/contexts/ThemeContext", () => ({
   useTheme: () => ({ theme: "dark", toggleTheme: vi.fn(), switchable: true }),
 }));
 
+const authState = { user: null as null | { role?: string; name?: string } };
+vi.mock("@/_core/hooks/useAuth", () => ({
+  useAuth: () => ({ user: authState.user, loading: false }),
+}));
+
 import SiteHeader from "@/components/SiteHeader";
 
 describe("SiteHeader mobile navigation", () => {
@@ -16,6 +21,7 @@ describe("SiteHeader mobile navigation", () => {
   let root: Root;
 
   beforeEach(() => {
+    authState.user = null;
     container = document.createElement("div");
     document.body.appendChild(container);
     root = createRoot(container);
@@ -50,5 +56,14 @@ describe("SiteHeader mobile navigation", () => {
     expect(dialog?.textContent).toContain("الرئيسية");
     expect(dialog?.textContent).toContain("الكورسات");
     expect(dialog?.textContent).toContain("التسجيل");
+  });
+
+  it("shows a clear instructor portal link after instructor login", () => {
+    authState.user = { role: "instructor", name: "مدرب" };
+    act(() => root.render(<SiteHeader />));
+    const link = container.querySelector<HTMLAnchorElement>('a[href="/instructor"]');
+    expect(link).not.toBeNull();
+    expect(link?.textContent).toContain("بوابة المدرّب");
+    expect(container.querySelector('a[href="/student"]')).toBeNull();
   });
 });

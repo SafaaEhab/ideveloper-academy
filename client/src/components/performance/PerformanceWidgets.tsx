@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+﻿import type { ReactNode } from "react";
 import {
   BookOpenCheck,
   CalendarCheck2,
@@ -25,6 +25,7 @@ import {
   arabicDateLabel,
   arabicTimeRange,
 } from "@/pages/instructor/shared";
+import { formatArabicDateKey } from "@/lib/arabicFormat";
 import type {
   PerformanceSessionPoint,
   PerformanceStudentRow,
@@ -105,6 +106,15 @@ export function AttendanceHomeworkCards({
   english?: boolean;
 }) {
   const assignmentTotal = summary.assignmentTotal ?? 0;
+  const assignmentRate =
+    summary.assignmentCompletionRate ??
+    (assignmentTotal > 0 && summary.assignmentSubmitted != null
+      ? Math.round((summary.assignmentSubmitted / assignmentTotal) * 1000) / 10
+      : null);
+  const averageGrade =
+    summary.assignmentAverageGrade == null
+      ? "—"
+      : String(summary.assignmentAverageGrade);
   return (
     <div className={cn("grid gap-3 sm:grid-cols-2", className)}>
       <MetricCard
@@ -127,7 +137,7 @@ export function AttendanceHomeworkCards({
             ? summary.attendanceSinceJoining && summary.attendanceEffectiveFrom
               ? english
                 ? `Attended ${summary.attendanceAttended} of ${summary.attendanceEligible} sessions since joining on ${summary.attendanceEffectiveFrom}`
-                : `حضر ${summary.attendanceAttended} من أصل ${summary.attendanceEligible} حصة منذ انضمامه في ${summary.attendanceEffectiveFrom}`
+                : `حضر ${summary.attendanceAttended} من أصل ${summary.attendanceEligible} حصة منذ انضمامه في ${formatArabicDateKey(summary.attendanceEffectiveFrom)}`
               : english
                 ? `Attended ${summary.attendanceAttended} of ${summary.attendanceEligible} sessions due`
                 : `حضر ${summary.attendanceAttended} من أصل ${summary.attendanceEligible} حصة مستحقة`
@@ -149,8 +159,8 @@ export function AttendanceHomeworkCards({
           summary.homeworkAvailable
             ? assignmentTotal > 0
               ? english
-                ? `Submitted ${summary.homeworkSubmitted} of ${summary.homeworkRequired} assignments, including ${assignmentTotal} from the curriculum`
-                : `سلّم ${summary.homeworkSubmitted} من أصل ${summary.homeworkRequired} واجبًا، منها ${assignmentTotal} واجبًا من المقرر`
+                ? `Submitted ${summary.homeworkSubmitted} of ${summary.homeworkRequired} assignments, including ${assignmentTotal} from the curriculum · Submitted assignments: ${assignmentRate ?? 0}% · Average grade: ${averageGrade}`
+                : `سلّم ${summary.homeworkSubmitted} من أصل ${summary.homeworkRequired} واجبًا، منها ${assignmentTotal} واجبًا من المقرر · الواجبات المسلمة من المطلوبة: ${assignmentRate ?? 0}% · متوسط الدرجات: ${averageGrade}`
               : english
                 ? `Submitted ${summary.homeworkSubmitted} of ${summary.homeworkRequired} required assignments`
                 : `سلّم ${summary.homeworkSubmitted} من أصل ${summary.homeworkRequired} واجبًا مطلوبًا`
@@ -219,7 +229,7 @@ function MetricCard({
               {english ? `of ${total} ${unit}` : `من ${total} ${unit}`}
             </span>
           </div>
-          <p className="mt-1 text-xs leading-6 text-muted-foreground">
+          <p className="mt-1 text-[13px] leading-6 text-muted-foreground">
             {sentence}
           </p>
           <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-muted">
@@ -325,13 +335,13 @@ export function InteractionFocusChart({
               ? "Interaction and focus progress"
               : "تطور التفاعل والتركيز"}
           </h3>
-          <p className="mt-1 text-[11px] leading-5 text-muted-foreground">
+          <p className="mt-1 text-[13px] leading-6 text-muted-foreground">
             {english
               ? "Each point is a session by date. A gap means no rating was recorded — not a zero."
               : "كل نقطة تمثل حصة بتاريخها. الفجوة تعني أن التقييم غير مسجّل، وليست قيمة صفر."}
           </p>
         </div>
-        <div className="flex items-center gap-4 text-[11px] font-semibold">
+        <div className="flex items-center gap-4 text-xs font-semibold">
           <LegendItem
             kind="flame"
             label={english ? "Interaction" : "التفاعل"}
@@ -456,7 +466,7 @@ function SessionTooltip({
       <div className="font-bold">
         {english ? englishDateLabel(point.dateKey) : arabicDateLabel(point.dateKey)}
       </div>
-      <div className="mt-0.5 text-[11px] text-muted-foreground">
+      <div className="mt-0.5 text-xs text-muted-foreground">
         {point.groupName || (english ? "Session" : "حصّة")}
         {point.startTime && point.endTime
           ? english
@@ -478,7 +488,7 @@ function SessionTooltip({
           english={english}
         />
       </div>
-      <div className="mt-2 border-t border-border/60 pt-2 text-[11px] leading-5 text-muted-foreground">
+      <div className="mt-2 border-t border-border/60 pt-2 text-xs leading-5 text-muted-foreground">
         {english ? "Attendance" : "الحضور"}:{" "}
         {attendanceLabel(point.attendance, english)} ·{" "}
         {english ? "Homework" : "الواجب"}:{" "}
@@ -545,7 +555,7 @@ export function StudentPerformanceTable({
   return (
     <div className="overflow-x-auto rounded-2xl border border-border bg-card">
       <table className="w-full min-w-[640px] text-right text-sm">
-        <thead className="text-[11px] text-muted-foreground">
+        <thead className="text-xs text-muted-foreground">
           <tr className="border-b border-border/70">
             <th className="px-4 py-3 font-semibold">الطالب</th>
             <th className="hidden px-4 py-3 font-semibold sm:table-cell">
@@ -570,7 +580,7 @@ export function StudentPerformanceTable({
                 <td className="px-4 py-3">
                   <div className="font-semibold">{row.name}</div>
                   {row.courses.length > 0 ? (
-                    <div className="mt-0.5 text-[11px] text-muted-foreground">
+                    <div className="mt-0.5 text-xs text-muted-foreground">
                       {row.courses.join(" · ")}
                     </div>
                   ) : null}
@@ -630,7 +640,7 @@ function CompactMetric({
 }) {
   if (!available) {
     return (
-      <span className="text-[11px] text-muted-foreground">
+      <span className="text-xs text-muted-foreground">
         لا توجد بيانات في هذه الفترة
       </span>
     );
@@ -672,7 +682,7 @@ export function StudentPerformancePanel({
           <div>
             {title ? <h3 className="text-base font-bold">{title}</h3> : null}
             {description ? (
-              <p className="mt-1 text-xs leading-6 text-muted-foreground">
+              <p className="mt-1 text-[13px] leading-6 text-muted-foreground">
                 {description}
               </p>
             ) : null}

@@ -78,6 +78,10 @@ vi.mock("./leads", () => ({
     syncFailed: 0,
   })),
   getLeadDetail: vi.fn(async () => null),
+  getLeadOverdueHours: vi.fn(async () => 24),
+  setLeadOverdueHours: vi.fn(async (hours: number) => hours),
+  MIN_LEAD_OVERDUE_HOURS: 1,
+  MAX_LEAD_OVERDUE_HOURS: 720,
   listLeadEmployees: vi.fn(async () => []),
   listLeads: vi.fn(async () => ({
     items: [],

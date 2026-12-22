@@ -34,6 +34,36 @@
   }
 }
 
+/* Mobile touch targets and legibility. This is the single shared place that
+   keeps native controls, links, and the small helper labels usable on phones;
+   individual screens only add the layout fixes that need local context. */
+@media (max-width: 767px) {
+  html {
+    scroll-padding-top: 5.5rem;
+  }
+
+  button,
+  [role="button"],
+  [role="combobox"],
+  input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+  select,
+  textarea {
+    min-height: 44px;
+  }
+
+  a[href] {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  .text-\[11px\],
+  .text-\[10px\] {
+    font-size: 0.75rem !important;
+    line-height: 1.1rem;
+  }
+}
+
 :root {
   --background: 246 248 252;
   --foreground: 18 22 31;
@@ -120,6 +150,10 @@
 html { scroll-behavior: smooth; }
 body { margin: 0; background: rgb(var(--background)); color: rgb(var(--foreground)); font-family: 'Space Grotesk', 'Cairo', sans-serif; }
 [dir="rtl"] body, [dir="rtl"] { font-family: 'Cairo', 'Space Grotesk', sans-serif; }
+/* Radix Progress fills from the left via a negative translateX on a full-width
+   indicator. Mirroring the whole bar in RTL makes the fill grow from the right
+   without touching the component; the rounded ends stay symmetric. */
+[dir="rtl"] [data-slot="progress"] { transform: scaleX(-1); }
 button { transition: transform 160ms cubic-bezier(.23,1,.32,1), box-shadow 160ms ease, background-color 160ms ease; }
 button:active { transform: scale(.97); }
 ::selection { background: rgb(var(--primary) / .2); }

@@ -67,8 +67,9 @@ export default function LeadEmployeesDialog({ open, onOpenChange }: Props) {
         <DialogHeader>
           <DialogTitle>موظفو متابعة العملاء</DialogTitle>
           <DialogDescription>
-            الموظف يستخدم حسابه الحالي في النظام. أضف بريده بعد إنشاء الحساب من
-            صفحة الدخول، ثم فعّل له صلاحية التحويل إذا لزم.
+            موظف الاستقبال يستخدم حسابه الحالي في النظام ويصل إلى العملاء
+            المحتملين والرسائل فقط. أضف بريده بعد إنشاء الحساب من صفحة الدخول، ثم
+            فعّل له صلاحية التحويل إذا لزم.
           </DialogDescription>
         </DialogHeader>
 
@@ -76,7 +77,7 @@ export default function LeadEmployeesDialog({ open, onOpenChange }: Props) {
           <div className="rounded-2xl border border-border/70 p-4">
             <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold">
               <UserPlus className="h-4 w-4" />
-              إضافة موظف
+              إضافة موظف استقبال
             </h3>
             <Label htmlFor="lead-employee-email" className="mb-2 block text-xs">
               بريد الموظف الإلكتروني
@@ -132,7 +133,7 @@ export default function LeadEmployeesDialog({ open, onOpenChange }: Props) {
                       {employee.isAdmin ? (
                         <Badge variant="secondary">أدمن — وصول كامل</Badge>
                       ) : (
-                        <Badge variant="outline">موظف متابعة</Badge>
+                        <Badge variant="outline">موظف استقبال</Badge>
                       )}
                     </div>
                     <div

@@ -37,7 +37,6 @@ import {
   LayoutDashboard,
   LogOut,
   Megaphone,
-  MessageSquare,
   Moon,
   PanelRightClose,
   PanelRightOpen,
@@ -58,7 +57,6 @@ type MenuItem = {
   tab: string;
   short: string;
   ownerOnly?: boolean;
-  permission?: "messaging" | "accounts";
 };
 
 type MenuGroup = {
@@ -93,13 +91,6 @@ const MENU_GROUPS: MenuGroup[] = [
         tab: "waitlist",
       },
       { icon: ClipboardList, label: "العملاء المحتملون", short: "العملاء", tab: "leads" },
-      {
-        icon: MessageSquare,
-        label: "المراسلة",
-        short: "المراسلة",
-        tab: "messaging",
-        permission: "messaging",
-      },
     ],
   },
   {
@@ -159,14 +150,6 @@ export const ADMIN_PAGE_META: Record<
   waitlist: {
     title: "قائمة الانتظار",
     description: "طلبات الانتظار الواردة من بطاقات الكورسات.",
-  },
-  messaging: {
-    title: "المراسلة",
-    description: "حملات واتساب والقوالب وسجل الإرسال.",
-  },
-  accounts: {
-    title: "الحسابات والمدفوعات",
-    description: "الاشتراكات والمدفوعات والتذكيرات والمصروفات والتقارير.",
   },
   achievements: {
     title: "الإنجازات",
@@ -267,19 +250,6 @@ function DashboardLayoutContent({
     ...group,
     items: group.items.filter(item => {
       if (item.ownerOnly === true && user?.isOwner !== true) return false;
-      if (item.permission === "messaging" && !user?.phase2?.messaging) return false;
-      if (
-        item.permission === "accounts" &&
-        !(
-          user?.phase2?.reports ||
-          user?.phase2?.payments ||
-          user?.phase2?.subscriptions ||
-          user?.phase2?.expenses ||
-          user?.phase2?.financeSettings
-        )
-      ) {
-        return false;
-      }
       return true;
     }),
   })).filter(group => group.items.length > 0);

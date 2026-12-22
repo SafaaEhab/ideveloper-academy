@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+﻿// @vitest-environment jsdom
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -42,10 +42,10 @@ describe("WebCodeRunner", () => {
     render({ ...labels, code: "<h1>Hello</h1>", autoRun: true });
     // The whole point: the editor and the preview are both already there.
     expect(
-      host.querySelector("textarea[aria-label='Editable code']")
+      host.querySelector("textarea[aria-label='كود قابل للتعديل']")
     ).not.toBeNull();
     const frame = host.querySelector<HTMLIFrameElement>(
-      "iframe[title='Live code preview']"
+      "iframe[title='معاينة الكود المباشرة']"
     );
     expect(frame).not.toBeNull();
     expect(frame!.getAttribute("srcdoc")).toContain("<h1>Hello</h1>");
@@ -57,9 +57,9 @@ describe("WebCodeRunner", () => {
     // that takes over the browser is shown exactly as a student sees it before
     // they press Run: closed.
     expect(
-      host.querySelector("textarea[aria-label='Editable code']")
+      host.querySelector("textarea[aria-label='كود قابل للتعديل']")
     ).toBeNull();
-    expect(host.querySelector("iframe[title='Live code preview']")).toBeNull();
+    expect(host.querySelector("iframe[title='معاينة الكود المباشرة']")).toBeNull();
   });
 
   it("keeps the Run button after auto-running, for re-running an edit", () => {
@@ -215,7 +215,7 @@ describe("HomeworkBoard", () => {
     );
     // Empty on purpose: not a comment, not a starter file, nothing to copy.
     const editor = host.querySelector<HTMLTextAreaElement>(
-      "textarea[aria-label='Editable code']"
+      "textarea[aria-label='كود قابل للتعديل']"
     );
     expect(editor).not.toBeNull();
     expect(editor!.value).toBe("");
@@ -232,7 +232,7 @@ describe("HomeworkBoard", () => {
     // The editor is still there and still empty.
     expect(
       host.querySelector<HTMLTextAreaElement>(
-        "textarea[aria-label='Editable code']"
+        "textarea[aria-label='كود قابل للتعديل']"
       )!.value
     ).toBe("");
   });

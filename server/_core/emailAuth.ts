@@ -22,7 +22,7 @@ const DUMMY_SALT = hashPassword("no-account-uses-this-salt").salt;
  * Same generic wording for "no such user" and "wrong password" so the endpoint
  * cannot be used to enumerate which emails have accounts.
  */
-const INVALID_CREDENTIALS = "Incorrect email or password";
+const INVALID_CREDENTIALS = "البريد الإلكتروني أو كلمة المرور غير صحيحة";
 
 function readBody(req: Request): Record<string, unknown> {
   const body = req.body as unknown;
@@ -61,11 +61,11 @@ async function registerAccount(req: Request, res: Response) {
   const name = String(readBody(req).name ?? "").trim().slice(0, MAX_NAME_LENGTH);
 
   if (!isValidEmail(email)) {
-    res.status(400).json({ error: "Enter a valid email address" });
+    res.status(400).json({ error: "اكتب بريدًا إلكترونيًا صحيحًا" });
     return;
   }
   if (password.length < MIN_PASSWORD_LENGTH) {
-    res.status(400).json({ error: `Password must be at least ${MIN_PASSWORD_LENGTH} characters` });
+    res.status(400).json({ error: `كلمة المرور يجب أن تكون ${MIN_PASSWORD_LENGTH} أحرف على الأقل` });
     return;
   }
 
@@ -73,12 +73,12 @@ async function registerAccount(req: Request, res: Response) {
   // users table with junk and to mail the owner nothing in particular.
   const signupKey = rateLimitKey(req, "signup");
   if (!checkRateLimit(signupKey, SIGNUP_MAX_ATTEMPTS)) {
-    res.status(429).json({ error: "Too many accounts from this device. Try again later." });
+    res.status(429).json({ error: "محاولات إنشاء حسابات كثيرة من هذا الجهاز. جرّب لاحقًا." });
     return;
   }
 
   if (await db.getCredentialByEmail(email)) {
-    res.status(409).json({ error: "An account with this email already exists" });
+    res.status(409).json({ error: "يوجد حساب مسجّل بهذا البريد الإلكتروني بالفعل" });
     return;
   }
 
@@ -117,13 +117,13 @@ async function loginWithPassword(req: Request, res: Response) {
   const password = readPassword(req);
 
   if (!isValidEmail(email) || !password) {
-    res.status(400).json({ error: "Email and password are required" });
+    res.status(400).json({ error: "البريد الإلكتروني وكلمة المرور مطلوبان" });
     return;
   }
 
   const limitKey = rateLimitKey(req, email);
   if (!checkRateLimit(limitKey)) {
-    res.status(429).json({ error: "Too many attempts. Try again in a few minutes." });
+    res.status(429).json({ error: "محاولات دخول كثيرة. جرّب مرة أخرى بعد دقائق." });
     return;
   }
 
@@ -179,7 +179,7 @@ async function loginWithPassword(req: Request, res: Response) {
   if (user?.role === "instructor") {
     const instructor = await db.getInstructorByUserId(user.id);
     if (!instructor || !instructor.active) {
-      res.status(403).json({ error: "This account is disabled. Contact the academy." });
+      res.status(403).json({ error: "هذا الحساب موقوف. تواصل مع الأكاديمية." });
       return;
     }
   }
@@ -203,14 +203,14 @@ export function registerEmailAuthRoutes(app: Express) {
   app.post("/api/auth/signup", (req, res) => {
     registerAccount(req, res).catch(error => {
       console.error("[EmailAuth] signup failed", error);
-      res.status(500).json({ error: "Could not create the account. Try again." });
+      res.status(500).json({ error: "تعذّر إنشاء الحساب. جرّب مرة أخرى." });
     });
   });
 
   app.post("/api/auth/login", (req, res) => {
     loginWithPassword(req, res).catch(error => {
       console.error("[EmailAuth] login failed", error);
-      res.status(500).json({ error: "Login failed. Try again." });
+      res.status(500).json({ error: "تعذّر تسجيل الدخول. جرّب مرة أخرى." });
     });
   });
 }

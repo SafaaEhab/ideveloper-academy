@@ -1,6 +1,6 @@
 import { type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
-import { BarChart3, GraduationCap, Home, LogOut, Moon, ShieldAlert, Sun, Users } from "lucide-react";
+import { BarChart3, ClipboardCheck, GraduationCap, Home, LogOut, Moon, ShieldAlert, Sun, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { trpc } from "@/lib/trpc";
 import { useAuth } from "@/_core/hooks/useAuth";
@@ -11,8 +11,9 @@ import InstructorGroups from "./InstructorGroups";
 import InstructorGroupDetail from "./InstructorGroupDetail";
 import InstructorStudentDetail from "./InstructorStudentDetail";
 import InstructorAnalytics from "./InstructorAnalytics";
+import InstructorAssignmentsHub from "./InstructorAssignmentsHub";
 
-const ROUTE_PATTERN = /^\/instructor(?:\/analytics|\/group\/(\d+)(?:\/student\/(\d+))?)?\/?$/;
+const ROUTE_PATTERN = /^\/instructor(?:\/analytics|\/assignments|\/group\/(\d+)(?:\/student\/(\d+))?)?\/?$/;
 
 /**
  * The instructor's whole workspace: `/instructor` lists their groups,
@@ -40,6 +41,9 @@ export default function InstructorPortal() {
   const match = ROUTE_PATTERN.exec(location);
   const isAnalytics =
     location === "/instructor/analytics" || location === "/instructor/analytics/";
+  const isAssignments =
+    location === "/instructor/assignments" ||
+    location === "/instructor/assignments/";
   const groupId = match?.[1] ? Number(match[1]) : null;
   const studentId = match?.[2] ? Number(match[2]) : null;
 
@@ -202,13 +206,24 @@ export default function InstructorPortal() {
           <Link
             href="/instructor"
             className={
-              !isAnalytics
+              !isAnalytics && !isAssignments
                 ? "inline-flex h-9 items-center gap-2 rounded-xl bg-primary px-4 text-xs font-semibold text-primary-foreground"
                 : "inline-flex h-9 items-center gap-2 rounded-xl px-4 text-xs font-semibold text-muted-foreground transition hover:bg-muted hover:text-foreground"
             }
           >
             <Users className="h-4 w-4" />
             مجموعاتي
+          </Link>
+          <Link
+            href="/instructor/assignments"
+            className={
+              isAssignments
+                ? "inline-flex h-9 items-center gap-2 rounded-xl bg-primary px-4 text-xs font-semibold text-primary-foreground"
+                : "inline-flex h-9 items-center gap-2 rounded-xl px-4 text-xs font-semibold text-muted-foreground transition hover:bg-muted hover:text-foreground"
+            }
+          >
+            <ClipboardCheck className="h-4 w-4" />
+            واجبات تحتاج تصحيح
           </Link>
           <Link
             href="/instructor/analytics"
@@ -224,6 +239,8 @@ export default function InstructorPortal() {
         </nav>
         {isAnalytics ? (
           <InstructorAnalytics profile={me.data} />
+        ) : isAssignments ? (
+          <InstructorAssignmentsHub />
         ) : groupId !== null && studentId !== null ? (
           <InstructorStudentDetail groupId={groupId} studentId={studentId} />
         ) : groupId !== null ? (

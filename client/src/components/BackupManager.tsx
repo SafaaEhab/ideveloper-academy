@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { API_BASE_URL } from "@/const";
+import { publicErrorMessage } from "@/lib/publicErrorMessage";
 
 const BACKUP_API = `${API_BASE_URL}/api/admin/backups`;
 
@@ -28,7 +29,6 @@ function authHeaders(): Record<string, string> {
 
 type BackupSheetStatus = {
   configured: boolean;
-  missing: string[];
   spreadsheetUrl: string | null;
   lastSyncedAt: string | null;
   lastAttemptAt: string | null;
@@ -128,13 +128,17 @@ export default function BackupManager() {
               )}
             </div>
             {data.sheet.lastError ? (
-              <p className="text-sm text-destructive">آخر محاولة فشلت: {data.sheet.lastError}</p>
+              <p className="text-sm text-destructive">
+                آخر محاولة فشلت:{" "}
+                {publicErrorMessage(data.sheet.lastError, "Google Sheet غير مهيأ بعد.")}
+              </p>
             ) : null}
           </>
         ) : (
           <p className="text-sm leading-7 text-muted-foreground">
-            Google Sheet غير مهيأ بعد. أضف المتغيرات التالية على السيرفر ثم أعد تشغيله:{" "}
-            <code dir="ltr">{data.sheet.missing.join(", ")}</code>
+            Google Sheet غير مهيأ بعد. التسجيلات تُحفظ في قاعدة البيانات،
+            لكن النسخ الاحتياطي إلى Google Sheet سيعمل بعد استكمال إعداد
+            المزامنة على السيرفر. تواصل مع مسؤول النظام.
           </p>
         )}
       </CardContent>

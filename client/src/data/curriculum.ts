@@ -125,6 +125,8 @@ export type CurriculumPhase = {
   en: string;
   meta: string;
   color: string;
+  /** Textbook unit number when the roadmap phase maps to a printed unit. */
+  textbookUnit?: number;
 };
 
 /**

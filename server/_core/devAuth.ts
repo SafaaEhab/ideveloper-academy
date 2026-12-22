@@ -22,7 +22,7 @@ export function registerDevAuthRoutes(app: Express) {
       return;
     }
     if (!isAdminEmail(email)) {
-      res.status(403).json({ error: "This email is not in ADMIN_EMAILS" });
+      res.status(403).json({ error: "This email is not allowed to access the admin panel" });
       return;
     }
 
@@ -47,7 +47,7 @@ export function registerDevAuthRoutes(app: Express) {
       res.json({ success: true, user, token: sessionToken });
     } catch (error) {
       console.error("[DevAuth] login failed", error);
-      res.status(500).json({ error: "Dev login failed. Is DATABASE_URL set?" });
+      res.status(500).json({ error: "Dev login failed. Please try again." });
     }
   });
 }

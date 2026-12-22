@@ -15,7 +15,7 @@ export const STUDENT_SESSION_MAX_AGE_MS = 1000 * 60 * 60 * 12;
 
 function sessionSecret(): Uint8Array {
   if (!ENV.cookieSecret && ENV.isProduction) {
-    throw new Error("JWT_SECRET is required for student sessions");
+    throw new Error("Student sessions are not configured on the server");
   }
   return new TextEncoder().encode(
     ENV.cookieSecret || "ideveloper-local-student-session",

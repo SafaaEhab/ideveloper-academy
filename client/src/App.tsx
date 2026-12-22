@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect } from "react";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import NotFound from "@/pages/NotFound";
-import { Route, Switch } from "wouter";
+import { Redirect, Route, Switch } from "wouter";
 import AnnouncementPopup from "./components/AnnouncementPopup";
 import ErrorBoundary from "./components/ErrorBoundary";
 import RouteMetadata from "./components/RouteMetadata";
@@ -23,13 +23,26 @@ const StudentPortal = lazy(() => import("./pages/StudentPortal"));
 const InstructorPortal = lazy(() => import("./pages/instructor/InstructorPortal"));
 const Admin = lazy(() => import("./pages/Admin"));
 const LeadsPage = lazy(() => import("./pages/LeadsPage"));
-const MessagingPage = lazy(() => import("./pages/MessagingPage"));
-const AccountsPage = lazy(() => import("./pages/AccountsPage"));
 
 function RouteFallback() {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background p-6">
-      <p className="text-sm text-muted-foreground">Loading…</p>
+    <div dir="rtl" className="min-h-screen bg-background p-5">
+      <div className="mx-auto max-w-3xl space-y-5" role="status" aria-live="polite">
+        <div className="flex items-center justify-between gap-3">
+          <div className="h-11 w-11 animate-pulse rounded-full bg-muted" />
+          <div className="h-11 w-28 animate-pulse rounded-full bg-muted" />
+        </div>
+        <div className="h-9 w-2/3 animate-pulse rounded-xl bg-muted" />
+        <div className="space-y-4 rounded-3xl border border-border bg-card p-5">
+          <div className="h-11 w-full animate-pulse rounded-2xl bg-muted" />
+          <div className="h-20 w-full animate-pulse rounded-2xl bg-muted" />
+          <div className="grid grid-cols-2 gap-3">
+            <div className="h-24 animate-pulse rounded-2xl bg-muted" />
+            <div className="h-24 animate-pulse rounded-2xl bg-muted" />
+          </div>
+        </div>
+        <p className="text-center text-sm text-muted-foreground">جارٍ التحميل...</p>
+      </div>
     </div>
   );
 }
@@ -41,6 +54,9 @@ function Router() {
       <Switch>
         <Route path="/" component={Home} />
         <Route path="/courses" component={CoursesPage} />
+        <Route path="/courses/python">
+          <Redirect to="/courses" replace />
+        </Route>
         <Route path="/register" component={RegisterPage} />
         <Route path="/terms" component={TermsPage} />
         <Route path="/privacy" component={PrivacyPage} />
@@ -48,6 +64,8 @@ function Router() {
         <Route path="/student" component={StudentPortal} />
         <Route path="/instructor/analytics" component={InstructorPortal} />
         <Route path="/instructor/analytics/" component={InstructorPortal} />
+        <Route path="/instructor/assignments" component={InstructorPortal} />
+        <Route path="/instructor/assignments/" component={InstructorPortal} />
         <Route
           path="/instructor/group/:groupId/student/:studentId"
           component={InstructorPortal}
@@ -57,8 +75,6 @@ function Router() {
         <Route path="/instructor/" component={InstructorPortal} />
         <Route path="/admin" component={Admin} />
         <Route path="/leads" component={LeadsPage} />
-        <Route path="/messaging" component={MessagingPage} />
-        <Route path="/accounts" component={AccountsPage} />
         <Route path="/404" component={NotFound} />
         <Route component={NotFound} />
       </Switch>

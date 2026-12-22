@@ -173,7 +173,7 @@ export function googleSheetsStatus(): GoogleSheetsStatus {
 
 export class GoogleSheetsNotConfiguredError extends Error {
   constructor(public readonly missing: string[]) {
-    super(`Google Sheets غير مهيأ. المتغيرات الناقصة: ${missing.join(", ")}`);
+    super("Google Sheets غير مهيأ بعد.");
     this.name = "GoogleSheetsNotConfiguredError";
   }
 }

@@ -44,10 +44,10 @@ export async function generateImage(
   options: GenerateImageOptions
 ): Promise<GenerateImageResponse> {
   if (!ENV.forgeApiUrl) {
-    throw new Error("BUILT_IN_FORGE_API_URL is not configured");
+    throw new Error("Image service is not configured on the server");
   }
   if (!ENV.forgeApiKey) {
-    throw new Error("BUILT_IN_FORGE_API_KEY is not configured");
+    throw new Error("Image service is not configured on the server");
   }
 
   // Build the full URL by appending the service path to the base URL
@@ -123,10 +123,10 @@ export type ListImageModelsResponse = {
  */
 export async function listImageModels(): Promise<ListImageModelsResponse> {
   if (!ENV.forgeApiUrl) {
-    throw new Error("BUILT_IN_FORGE_API_URL is not configured");
+    throw new Error("Image service is not configured on the server");
   }
   if (!ENV.forgeApiKey) {
-    throw new Error("BUILT_IN_FORGE_API_KEY is not configured");
+    throw new Error("Image service is not configured on the server");
   }
 
   const baseUrl = ENV.forgeApiUrl.endsWith("/")

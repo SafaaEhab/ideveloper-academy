@@ -3,6 +3,7 @@ import { createServer } from "node:http";
 import { createApp } from "./app";
 import { startExcelBackupScheduler } from "./excelBackup";
 import { startLeadSyncScheduler } from "../leadSync";
+import { startCurriculumHomeworkScheduler } from "../assignments";
 import { serveStatic } from "./static";
 
 /**
@@ -29,6 +30,7 @@ async function startServer() {
     console.log(`[Server] Listening on port ${port}`);
     startExcelBackupScheduler();
     startLeadSyncScheduler();
+    startCurriculumHomeworkScheduler();
   });
 }
 

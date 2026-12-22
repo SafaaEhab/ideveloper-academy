@@ -1365,11 +1365,12 @@ export const coreLessons: CurriculumLesson[] = [
       ),
       s(
         "2 — Loops in blocks? Repeat some steps",
-        "Use loops to repeat some steps of the program.\n• repeat 5: Jump — repeats Jump 5 times when flag clicked.\n• repeat until touching Rocketship: move 5 steps — keeps moving until the condition is true.\n\n🖼️ [IMAGE PLACEHOLDER: blocks repeat vs Python for, side by side — add your image here]",
+        "Use loops to repeat some steps of the program.\n• repeat 5: Jump — repeats Jump 5 times when flag clicked.\n• repeat until touching Rocketship: move 5 steps — keeps moving until the condition is true.",
         "",
         [
           "https://res.cloudinary.com/alhiemg0/image/upload/f_auto,q_auto/9.1.png",
           "https://res.cloudinary.com/alhiemg0/image/upload/f_auto,q_auto/9.2.png",
+          "/curriculum/session9/repeat-vs-for.png",
         ]
       ),
       s(

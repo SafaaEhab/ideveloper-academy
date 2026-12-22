@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "wouter";
-import { LogIn, Menu, Moon, Sun } from "lucide-react";
+import { Menu, Moon, Sun } from "lucide-react";
 import AcademyLogo from "@/components/AcademyLogo";
 import { Button } from "@/components/ui/button";
 import {
@@ -12,6 +12,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { useTheme } from "@/contexts/ThemeContext";
+import { useAuth } from "@/_core/hooks/useAuth";
 import { NAV_ITEMS } from "@/data/academyContent";
 
 /**
@@ -21,6 +22,8 @@ import { NAV_ITEMS } from "@/data/academyContent";
  */
 export default function SiteHeader() {
   const { theme, toggleTheme } = useTheme();
+  const { user } = useAuth();
+  const isInstructor = user?.role === "instructor";
   const [scrolled, setScrolled] = useState(false);
   const [progress, setProgress] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -53,10 +56,10 @@ export default function SiteHeader() {
         scrolled ? "border-border shadow-[0_10px_30px_-24px_rgba(0,0,0,.55)]" : "border-transparent"
       }`}
     >
-      <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-5 py-4 lg:px-8">
-        <Link href="/" className="flex items-center gap-3">
+      <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-3 py-3 sm:gap-4 sm:px-5 sm:py-4 lg:px-8">
+        <Link href="/" className="flex min-w-0 shrink-0 items-center gap-2 sm:gap-3">
           <AcademyLogo />
-          <span className="hidden text-[11px] leading-tight text-muted-foreground sm:block">
+          <span className="hidden text-xs leading-tight text-muted-foreground sm:block">
             أكاديمية البرمجة والروبوتات للأطفال
           </span>
         </Link>
@@ -69,7 +72,7 @@ export default function SiteHeader() {
           ))}
         </nav>
 
-        <div className="flex items-center gap-1.5 sm:gap-2">
+        <div className="flex shrink-0 items-center gap-2.5 sm:gap-3">
           <Button
             variant="ghost"
             size="icon"
@@ -84,21 +87,23 @@ export default function SiteHeader() {
           <Button variant="ghost" size="icon" onClick={toggleTheme} aria-label="تبديل الوضع الليلي">
             {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
           </Button>
-          <Link href="/student">
-            <Button
-              variant="outline"
-              size="sm"
-              className="rounded-full px-3 text-xs sm:px-4 sm:text-sm"
-            >
-              <LogIn className="me-1.5 h-3.5 w-3.5" />
-              للمشتركين
-            </Button>
-          </Link>
-          <Link href="/register">
-            <Button size="sm" className="rounded-full px-3 text-xs sm:px-4 sm:text-sm">
-              اشترك الآن
-            </Button>
-          </Link>
+          <Button
+            asChild
+            variant={isInstructor ? "default" : "outline"}
+            size="sm"
+            className="rounded-full px-2.5 text-xs sm:px-4 sm:text-sm"
+          >
+            <Link href={isInstructor ? "/instructor" : "/student"}>
+              {isInstructor ? "بوابة المدرّب" : "للمشتركين"}
+            </Link>
+          </Button>
+          <Button
+            asChild
+            size="sm"
+            className="rounded-full px-2.5 text-xs sm:px-4 sm:text-sm"
+          >
+            <Link href="/register">اشترك الآن</Link>
+          </Button>
         </div>
       </div>
 
@@ -128,15 +133,18 @@ export default function SiteHeader() {
             ))}
           </nav>
           <div className="mt-auto space-y-2 border-t border-border p-4">
-            <Link href="/student" onClick={() => setMenuOpen(false)}>
-              <Button variant="outline" className="w-full justify-center gap-2 rounded-full">
-                <LogIn className="h-4 w-4" />
-                للمشتركين
-              </Button>
-            </Link>
-            <Link href="/register" onClick={() => setMenuOpen(false)}>
-              <Button className="w-full justify-center rounded-full">اشترك الآن</Button>
-            </Link>
+            <Button
+              asChild
+              variant={isInstructor ? "default" : "outline"}
+              className="w-full justify-center rounded-full"
+            >
+              <Link href={isInstructor ? "/instructor" : "/student"} onClick={() => setMenuOpen(false)}>
+                {isInstructor ? "بوابة المدرّب" : "للمشتركين"}
+              </Link>
+            </Button>
+            <Button asChild className="w-full justify-center rounded-full">
+              <Link href="/register" onClick={() => setMenuOpen(false)}>اشترك الآن</Link>
+            </Button>
           </div>
         </SheetContent>
       </Sheet>

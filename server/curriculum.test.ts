@@ -35,4 +35,27 @@ describe("server-side quiz scoring", () => {
     expect(gradeQuiz("Python", "not-a-lesson", [])).toBeNull();
     expect(findCourseLesson("Python", "not-a-lesson")).toBeNull();
   });
+
+  it("accepts the platform Grade10 lesson ids for account-backed completion while keeping school lessons", () => {
+    expect(findCourseLesson("Grade10", "g10-1")).toMatchObject({
+      id: "g10-1",
+      number: 1,
+    });
+    expect(findCourseLesson("Grade10", "g10p-1")).toMatchObject({
+      id: "g10p-1",
+      number: 1,
+      subtitle: expect.any(String),
+      quiz: [],
+    });
+    expect(findCourseLesson("Grade10", "g10p-8")).toMatchObject({
+      id: "g10p-8",
+      number: 8,
+    });
+    expect(findCourseLesson("Grade10", "g10p-9")).toBeNull();
+    expect(findCourseLesson("Python", "g10p-1")).toBeNull();
+    expect(gradeQuiz("Grade10", "g10p-1", [])).toMatchObject({
+      score: 0,
+      total: 0,
+    });
+  });
 });

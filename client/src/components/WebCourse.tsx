@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+﻿import { useEffect, useMemo, useRef, useState } from "react";
 import {
   BookOpen,
   CheckCircle2,
@@ -22,6 +22,8 @@ import HomeworkBoard from "@/components/HomeworkBoard";
 import LessonArt, { MarkMini } from "@/components/LessonArt";
 import WebCodeRunner, { runsByItself } from "@/components/WebCodeRunner";
 import { trpc, LIVE_REFETCH_INTERVAL } from "@/lib/trpc";
+import ArabicPhaseMeta from "@/components/ArabicPhaseMeta";
+import { stripSectionNumberPrefix } from "@/lib/sectionTitle";
 import {
   allWebLessons,
   curriculumPhases,
@@ -31,30 +33,30 @@ import {
 } from "@/data/webCurriculum";
 
 const text = {
-  curriculum: "Curriculum map",
-  roadmap: "Six-month roadmap",
-  phase: "Phase",
-  lesson: "Session",
-  example: "Try the example",
-  run: "Run example",
-  copied: "Code copied",
-  copy: "Copy code",
+  curriculum: "خريطة المنهج",
+  roadmap: "خريطة الستة أشهر",
+  phase: "المرحلة",
+  lesson: "الجلسة",
+  example: "جرّب المثال",
+  run: "تشغيل المثال",
+  copied: "تم نسخ الكود",
+  copy: "نسخ الكود",
   activityBlank:
-    "The picture for this activity has not been added yet. Build it in the editor below — it starts empty.",
-  activityEditor: "Your code — the editor is empty",
-  yourCode: "Your code — write it and press Run",
-  quiz: "Check your understanding",
-  readSource: "Read:",
-  submitQuiz: "Show my result",
-  resetQuiz: "Reset quiz",
-  correct: "Correct answer",
-  tryAgain: "Read the guide and try again",
-  complete: "Mark session complete",
-  completed: "session completed",
-  progress: "Your progress",
-  empty: "Web Development — sessions coming soon",
+    "صورة هذا النشاط لم تُضف بعد. ابنِها في المحرر بالأسفل — يبدأ فارغًا.",
+  activityEditor: "كودك — المحرر فارغ",
+  yourCode: "كودك — اكتبه واضغط تشغيل",
+  quiz: "اختبر فهمك",
+  readSource: "اقرأ:",
+  submitQuiz: "أظهر نتيجتي",
+  resetQuiz: "إعادة الاختبار",
+  correct: "إجابة صحيحة",
+  tryAgain: "اقرأ الشرح وحاول مرة أخرى",
+  complete: "علّم الجلسة كمكتملة",
+  completed: "الجلسة مكتملة",
+  progress: "تقدمك",
+  empty: "تطوير الويب — الجلسات قريبًا",
   emptyBody:
-    "This student is enrolled in Web Development. The HTML, CSS and JavaScript sessions will appear here once the track is published.",
+    "هذا الطالب مسجّل في كورس تطوير الويب. ستظهر جلسات HTML وCSS وJavaScript هنا بمجرد نشر المسار.",
 };
 
 /** Track badge label, resolved the way the Python page labels core / problem. */
@@ -155,14 +157,19 @@ const boardStarter = (lesson: WebLesson, own?: string) => {
   return lesson.kind === "CSS" && lesson.id !== "css-1" ? CSS_BOARD_STARTER : "";
 };
 
-const PHASE_NAMES: Record<number, string> = Object.fromEntries(
-  curriculumPhases.map(phase => [phase.id, phase.en])
-);
+const PHASE_NAMES: Record<number, string> = {
+  1: "أساسيات HTML",
+  2: "وسوم HTML والوسائط والنماذج",
+  3: "أساسيات CSS",
+  4: "تخطيط CSS والبناء",
+  5: "تفاعل JavaScript",
+  6: "المشاريع",
+};
 
 /** Renders a body or homework block, turning `-` / `•` / `1.` lines into rows. */
 function RichText({ value }: { value: string }) {
   return (
-    <div className="max-w-3xl space-y-2 break-words">
+    <div dir="ltr" className="max-w-3xl space-y-2 break-words text-left">
       {value.split("\n").map((line, index) => {
         const trimmed = line.trim();
         if (!trimmed) return null;
@@ -186,7 +193,7 @@ function RichText({ value }: { value: string }) {
               key={index}
               className="flex gap-2.5 leading-7 text-muted-foreground"
             >
-              <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/10 font-mono text-[11px] font-bold text-primary">
+              <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/10 font-mono text-xs font-bold text-primary">
                 {numbered[1]}
               </span>
               <span>{numbered[2]}</span>
@@ -379,11 +386,11 @@ export default function WebCourse({ studentName, accessCode }: WebCourseProps) {
           : [...current, selectedLesson.id]
       );
       toast.success(
-        isDone ? "Session marked active" : "Great job! Session completed"
+        isDone ? "أُعيدت الجلسة إلى قيد التعلم" : "أحسنت! اكتملت الجلسة"
       );
       void learning.refetch();
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Your progress could not be saved");
+      toast.error(error instanceof Error ? error.message : "تعذّر حفظ تقدمك. جرّب مرة أخرى.");
     }
   };
 
@@ -404,12 +411,12 @@ export default function WebCourse({ studentName, accessCode }: WebCourseProps) {
   }
 
   return (
-    <div dir="ltr" className="grid gap-4 text-left">
+    <div dir="rtl" className="grid gap-4 text-right">
       <Card className="overflow-hidden rounded-[2rem] border-primary/20 bg-gradient-to-br from-primary/15 via-card to-card">
         <CardContent className="p-6 md:p-8">
           <div className="flex items-start justify-between gap-4">
             <div>
-              <Badge className="rounded-full">{`Web · ${WEB_MONTHS} months`}</Badge>
+              <Badge className="rounded-full">{`Web · ${WEB_MONTHS} أشهر`}</Badge>
               <h2 className="mt-4 text-2xl font-bold sm:text-3xl">{text.curriculum}</h2>
             </div>
             <div className="hidden rounded-2xl bg-primary/10 p-4 text-primary sm:block">
@@ -422,7 +429,7 @@ export default function WebCourse({ studentName, accessCode }: WebCourseProps) {
           </div>
           <Progress value={completionPercent} className="mt-2 h-3" />
           <CertificateClaim
-            studentName={studentName?.trim() || "Student"}
+            studentName={studentName?.trim() || "الطالب"}
             courseName="Web"
             complete={completionPercent === 100}
           />
@@ -438,7 +445,7 @@ export default function WebCourse({ studentName, accessCode }: WebCourseProps) {
                 {text.roadmap}
               </div>
               <span className="text-xs text-muted-foreground sm:text-sm">
-                {curriculumPhases.length} phases
+                {curriculumPhases.length} مراحل
               </span>
             </div>
             <div className="space-y-2">
@@ -454,18 +461,20 @@ export default function WebCourse({ studentName, accessCode }: WebCourseProps) {
                     className={`w-full rounded-xl border p-3 text-start transition ${activePhase === item.id ? "border-primary bg-primary/10" : "border-border/70 hover:border-primary/40"}`}
                   >
                     <div className="flex items-center justify-between">
-                      <span className="text-xs text-muted-foreground sm:text-sm">{`Month ${item.month}`}</span>
+                      <span className="text-xs text-muted-foreground sm:text-sm">{`الشهر ${item.month}`}</span>
                       <span
                         className={`h-2 w-2 rounded-full bg-gradient-to-r ${item.color}`}
                       />
                     </div>
-                    <div className="mt-1 text-sm font-bold sm:text-base">{item.en}</div>
+                    <div
+                      dir="ltr"
+                      className="mt-1 text-start text-sm font-bold sm:text-base"
+                    >
+                      {item.en}
+                    </div>
                     <div className="mt-1 text-xs text-muted-foreground sm:text-sm">
-                      {count > 0
-                        ? `${item.meta} · ${count} ${
-                            count === 1 ? "session" : "sessions"
-                          }`
-                        : `${item.meta} · coming soon`}
+                      <ArabicPhaseMeta meta={item.meta} /> ·{" "}
+                      {count > 0 ? `${count} جلسة` : "قريبًا"}
                     </div>
                   </button>
                 );
@@ -479,7 +488,7 @@ export default function WebCourse({ studentName, accessCode }: WebCourseProps) {
             <div className="space-y-2">
               {visibleLessons.length === 0 ? (
                 <p className="rounded-xl border border-dashed border-border p-4 text-xs leading-5 text-muted-foreground">
-                  No sessions in this phase yet.
+                  لا توجد جلسات في هذه المرحلة بعد.
                 </p>
               ) : (
                 visibleLessons.map(lesson => (
@@ -505,12 +514,18 @@ export default function WebCourse({ studentName, accessCode }: WebCourseProps) {
                             className={`h-4 w-4 shrink-0 ${completedLessons.includes(lesson.id) ? "text-emerald-500" : "text-muted-foreground"}`}
                           />
                         </div>
-                        <div className="mt-1 truncate text-sm font-bold sm:text-base">
+                        <div
+                          dir="ltr"
+                          className="mt-1 truncate text-start text-sm font-bold sm:text-base"
+                        >
                           {lesson.title}
                         </div>
                       </div>
                     </div>
-                    <div className="mt-2 line-clamp-2 text-xs text-muted-foreground sm:text-sm">
+                    <div
+                      dir="ltr"
+                      className="mt-2 line-clamp-2 text-start text-xs text-muted-foreground sm:text-sm"
+                    >
                       {lesson.subtitle}
                     </div>
                   </button>
@@ -531,17 +546,25 @@ export default function WebCourse({ studentName, accessCode }: WebCourseProps) {
                     {trackOf(selectedLesson)}
                   </Badge>
                   <Badge variant="outline" className="rounded-full">
-                    {`Month ${selectedLesson.month}`}
+                    {`الشهر ${selectedLesson.month}`}
                   </Badge>
                   <Badge variant="outline" className="rounded-full">
-                    {text.lesson} {selectedLesson.number} /{" "}
-                    {allWebLessons.length}
+                    {text.lesson}{" "}
+                    <bdi dir="ltr" className="inline-block">
+                      {selectedLesson.number} / {allWebLessons.length}
+                    </bdi>
                   </Badge>
                 </div>
-                <h2 className="mt-5 break-words text-3xl font-bold md:text-5xl">
+                <h2
+                  dir="ltr"
+                  className="mt-5 break-words text-start text-3xl font-bold md:text-5xl"
+                >
                   {selectedLesson.title}
                 </h2>
-                <p className="mt-3 text-lg leading-8 text-muted-foreground">
+                <p
+                  dir="ltr"
+                  className="mt-3 text-start text-lg leading-8 text-muted-foreground"
+                >
                   {selectedLesson.subtitle}
                 </p>
                 <LessonArt
@@ -550,6 +573,7 @@ export default function WebCourse({ studentName, accessCode }: WebCourseProps) {
                   phaseNames={PHASE_NAMES}
                   mark={<Code2 className="h-28 w-28" />}
                   alt="Web"
+                  labels={{ session: "الجلسة", month: "الشهر", phase: "المرحلة" }}
                 />
               </div>
 
@@ -584,6 +608,7 @@ export default function WebCourse({ studentName, accessCode }: WebCourseProps) {
                     >
                       <button
                         type="button"
+                        dir="ltr"
                         onClick={() =>
                           setOpenSections(current =>
                             isOpen
@@ -597,8 +622,11 @@ export default function WebCourse({ studentName, accessCode }: WebCourseProps) {
                           <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary/10 font-mono text-sm text-primary">
                             {index + 1}
                           </span>
-                          <span className="min-w-0 break-words text-lg font-bold">
-                            {section.title}
+                          <span
+                            dir="ltr"
+                            className="min-w-0 break-words text-start text-lg font-bold"
+                          >
+                            {stripSectionNumberPrefix(section.title)}
                           </span>
                         </div>
                         {isOpen ? (
@@ -664,12 +692,12 @@ export default function WebCourse({ studentName, accessCode }: WebCourseProps) {
                             <div className="mt-5 space-y-4">
                               <div>
                                 <div className="mb-2 text-sm font-bold">
-                                  Try yourself
+                                  جرّب بنفسك
                                 </div>
                                 <WebCodeRunner
                                   key={`${selectedLesson.id}-${index}-starter`}
                                   code={starter}
-                                  exampleLabel="Try yourself — empty editor"
+                                  exampleLabel="جرّب بنفسك — محرر فارغ"
                                   runLabel={text.run}
                                   copyLabel={text.copy} copiedLabel={text.copied}
                                   autoRun={runsByItself(starter)}
@@ -678,12 +706,12 @@ export default function WebCourse({ studentName, accessCode }: WebCourseProps) {
                               {section.solutionCode && (
                                 <div>
                                   <div className="mb-2 text-sm font-bold">
-                                    Solution — compare your answer
+                                    الحل — قارن بإجابتك
                                   </div>
                                   <WebCodeRunner
                                     key={`${selectedLesson.id}-${index}-solution`}
                                     code={section.solutionCode}
-                                    exampleLabel="Solution — compare your answer"
+                                    exampleLabel="الحل — قارن بإجابتك"
                                     runLabel={text.run}
                                     copyLabel={text.copy} copiedLabel={text.copied}
                                     autoRun={runsByItself(section.solutionCode)}
@@ -717,7 +745,7 @@ export default function WebCourse({ studentName, accessCode }: WebCourseProps) {
                       <Trophy className="h-5 w-5 text-amber-500" />
                       {text.quiz}
                       <span className="text-sm font-semibold text-muted-foreground">
-                        {selectedLesson.quiz.length} questions
+                        {selectedLesson.quiz.length} أسئلة
                       </span>
                     </div>
                     {quizSubmitted && (
@@ -728,7 +756,9 @@ export default function WebCourse({ studentName, accessCode }: WebCourseProps) {
                             : "secondary"
                         }
                       >
-                        {shownQuizScore}/{shownQuizTotal}
+                        <bdi dir="ltr" className="inline-block">
+                          {shownQuizScore}/{shownQuizTotal}
+                        </bdi>
                       </Badge>
                     )}
                   </div>
@@ -736,19 +766,22 @@ export default function WebCourse({ studentName, accessCode }: WebCourseProps) {
                     {selectedLesson.quiz.map((item, index) => (
                       <div key={item.question}>
                         <div className="flex flex-wrap items-baseline justify-between gap-2">
-                          <div className="font-semibold">
+                          <div
+                            dir="ltr"
+                            className="text-start font-semibold"
+                          >
                             {index + 1}. {item.question}
                           </div>
                           {item.section && (
                             <button
                               type="button"
                               onClick={() => goToSection(item.section!)}
-                              className="flex shrink-0 items-center gap-1.5 rounded-full border border-primary/25 bg-primary/5 px-2.5 py-1 text-[11px] font-semibold text-primary transition hover:border-primary/60 hover:bg-primary/10"
+                              className="flex shrink-0 items-center gap-1.5 rounded-full border border-primary/25 bg-primary/5 px-2.5 py-1 text-xs font-semibold text-primary transition hover:border-primary/60 hover:bg-primary/10"
                             >
                               <BookOpen className="h-3 w-3" />
                               {text.readSource}
                               <span className="font-normal opacity-80">
-                                {item.section}
+                                {stripSectionNumberPrefix(item.section)}
                               </span>
                             </button>
                           )}
@@ -791,6 +824,7 @@ export default function WebCourse({ studentName, accessCode }: WebCourseProps) {
                                 setQuizSubmitted(false);
                                 setQuizResult(null);
                               }}
+                              dir="ltr"
                               className={`rounded-xl border p-3 text-start text-sm transition ${quizAnswers[index] === optionIndex ? "border-primary bg-primary/10" : "border-border/70 hover:border-primary/40"}`}
                             >
                               {item.optionImages?.[optionIndex] &&
@@ -814,7 +848,7 @@ export default function WebCourse({ studentName, accessCode }: WebCourseProps) {
                                 ) ? (
                                 <img
                                   src={option}
-                                  alt={`Answer option ${optionIndex + 1}`}
+                                  alt={`اختيار الإجابة ${optionIndex + 1}`}
                                   loading="lazy"
                                   className="mx-auto max-h-44 w-full rounded-lg bg-white object-contain"
                                 />
@@ -828,18 +862,23 @@ export default function WebCourse({ studentName, accessCode }: WebCourseProps) {
                           <div
                             className={`mt-3 rounded-xl p-3 text-sm leading-6 ${quizAnswers[index] === item.answer ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" : "bg-amber-500/10 text-amber-700 dark:text-amber-300"}`}
                           >
-                            {quizAnswers[index] === item.answer
-                              ? text.correct
-                              : text.tryAgain}{" "}
-                            · {item.explanation}
+                            <div>
+                              {quizAnswers[index] === item.answer
+                                ? text.correct
+                                : text.tryAgain}
+                            </div>
+                            <div dir="ltr" className="mt-1 text-start">
+                              {item.explanation}
+                            </div>
                           </div>
                         )}
                       </div>
                     ))}
                   </div>
-                  <div className="mt-5 flex flex-wrap gap-2">
+                  <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
                     <Button
                       type="button"
+                      className="min-h-11 w-full sm:w-auto"
                       disabled={submitQuizMutation.isPending}
                       onClick={async () => {
                         const answers = selectedLesson.quiz.map(
@@ -865,18 +904,18 @@ export default function WebCourse({ studentName, accessCode }: WebCourseProps) {
                             );
                             toast.success(
                               result.score === result.total
-                                ? `Perfect ${result.score}/${result.total}! Session completed`
-                                : `Nice work ${result.score}/${result.total}! Session completed`
+                                ? `ممتاز ${result.score}/${result.total}! اكتملت الجلسة`
+                                : `أحسنت ${result.score}/${result.total}! اكتملت الجلسة`
                             );
                           } else {
-                            toast.success(`Your score: ${result.score}/${result.total}`);
+                            toast.success(`نتيجتك: ${result.score}/${result.total}`);
                           }
                           void learning.refetch();
                         } catch (error) {
                           toast.error(
                             error instanceof Error
                               ? error.message
-                              : "Your quiz result could not be saved"
+                              : "تعذّر حفظ نتيجة الاختبار"
                           );
                         }
                       }}
@@ -886,6 +925,7 @@ export default function WebCourse({ studentName, accessCode }: WebCourseProps) {
                     <Button
                       type="button"
                       variant="outline"
+                      className="min-h-11 w-full sm:w-auto"
                       onClick={() => {
                         setQuizAnswers({});
                         setQuizSubmitted(false);
@@ -930,7 +970,7 @@ export default function WebCourse({ studentName, accessCode }: WebCourseProps) {
             onClick={() => setZoomedImage(null)}
           >
             <X className="h-4 w-4" />
-            Close
+            إغلاق
           </button>
           <figure
             className="max-h-[90vh] max-w-[95vw]"
@@ -941,7 +981,10 @@ export default function WebCourse({ studentName, accessCode }: WebCourseProps) {
               alt={zoomedImage.caption}
               className="max-h-[78vh] max-w-[95vw] rounded-2xl border border-white/20 bg-white object-contain shadow-2xl"
             />
-            <figcaption className="mx-auto mt-3 w-fit max-w-full truncate rounded-full bg-white/10 px-4 py-1.5 text-sm text-white">
+            <figcaption
+              dir="ltr"
+              className="mx-auto mt-3 w-fit max-w-full truncate rounded-full bg-white/10 px-4 py-1.5 text-sm text-white"
+            >
               {zoomedImage.caption}
             </figcaption>
           </figure>

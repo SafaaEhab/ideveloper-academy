@@ -17,6 +17,7 @@ import {
   genderLabel,
   leadStatusLabel,
   notInterestedReasonLabel,
+  sanitizeLeadActivityNote,
   type LeadStatus,
 } from "@shared/leads";
 import { useAuth } from "@/_core/hooks/useAuth";
@@ -46,7 +47,6 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { trpc } from "@/lib/trpc";
 import LeadStatusDialog from "./LeadStatusDialog";
@@ -55,6 +55,7 @@ import {
   statusTone,
   syncLabel,
   syncTone,
+  publicSyncErrorMessage,
   toDateTimeLocal,
 } from "./leadsUi";
 
@@ -94,7 +95,6 @@ export default function LeadDetailsSheet({
 
   const [assigned, setAssigned] = useState("none");
   const [followUp, setFollowUp] = useState("");
-  const [whatsappOptOut, setWhatsappOptOut] = useState(false);
   const [notes, setNotes] = useState("");
   const [contactNote, setContactNote] = useState("");
   const [contactFollowUp, setContactFollowUp] = useState("");
@@ -114,7 +114,6 @@ export default function LeadDetailsSheet({
       lead.assignedEmployeeId ? String(lead.assignedEmployeeId) : "none"
     );
     setFollowUp(toDateTimeLocal(lead.nextFollowUpDate));
-    setWhatsappOptOut(lead.whatsAppOptOut);
     setNotes(lead.internalNotes ?? "");
     setContactNote("");
     setContactFollowUp("");
@@ -124,6 +123,7 @@ export default function LeadDetailsSheet({
   const invalidate = () => {
     utils.leads.list.invalidate();
     if (leadId) utils.leads.detail.invalidate({ id: leadId });
+    utils.admin.stats.invalidate();
   };
 
   const update = trpc.leads.update.useMutation({
@@ -152,10 +152,10 @@ export default function LeadDetailsSheet({
   const retrySync = trpc.leads.retrySync.useMutation({
     onSuccess: result => {
       if (result.ok) toast.success("تمت مزامنة العميل مع Google Sheets");
-      else toast.error(result.error || "لم تتم المزامنة");
+      else toast.error(publicSyncErrorMessage());
       invalidate();
     },
-    onError: error => toast.error(error.message),
+    onError: () => toast.error(publicSyncErrorMessage()),
   });
   const convert = trpc.leads.convert.useMutation({
     onSuccess: result => {
@@ -189,7 +189,6 @@ export default function LeadDetailsSheet({
       id: lead.id,
       assignedEmployeeId: assigned === "none" ? null : Number(assigned),
       nextFollowUpDate: followUp ? new Date(followUp).toISOString() : null,
-      whatsAppOptOut: whatsappOptOut,
     });
   };
 
@@ -452,8 +451,8 @@ export default function LeadDetailsSheet({
                 ) : null}
                 {lead.googleSheetSyncStatus === "failed" ? (
                   <div className="mt-2 rounded-xl border border-rose-500/30 bg-rose-500/5 px-3 py-2 text-sm text-rose-700 dark:text-rose-300">
-                    <b>لم يتم النسخ إلى Google Sheets.</b>{" "}
-                    {lead.googleSheetSyncError || "راجع إعدادات المزامنة."}
+                    <b>لم تُنسخ إلى Google Sheets.</b>{" "}
+                    {publicSyncErrorMessage()}
                   </div>
                 ) : null}
               </section>
@@ -540,22 +539,6 @@ export default function LeadDetailsSheet({
                       onChange={event => setFollowUp(event.target.value)}
                     />
                   </div>
-                </div>
-                <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/60 p-3">
-                  <div>
-                    <div className="text-sm font-medium">
-                      إلغاء رسائل واتساب
-                    </div>
-                    <p className="text-xs text-muted-foreground">
-                      عند التفعيل يمتنع النظام عن إرسال رسائل واتساب لهذا
-                      العميل.
-                    </p>
-                  </div>
-                  <Switch
-                    checked={whatsappOptOut}
-                    onCheckedChange={setWhatsappOptOut}
-                    aria-label="إلغاء رسائل واتساب"
-                  />
                 </div>
                 <Button
                   className="mt-3"
@@ -644,7 +627,8 @@ export default function LeadDetailsSheet({
                           <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
                             {LEAD_ACTIVITY_LABELS[activity.type] ??
                               activity.type}
-                            {activity.type === "status_changed" &&
+                            {(activity.type === "status_changed" ||
+                              activity.type === "converted") &&
                             activity.previousStatus &&
                             activity.newStatus ? (
                               <span className="text-xs font-normal text-muted-foreground">
@@ -659,7 +643,10 @@ export default function LeadDetailsSheet({
                         </div>
                         {activity.note ? (
                           <p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-muted-foreground">
-                            {activity.note}
+                            {sanitizeLeadActivityNote(
+                              activity.note,
+                              activity.type
+                            )}
                           </p>
                         ) : null}
                         {activity.employeeName ? (

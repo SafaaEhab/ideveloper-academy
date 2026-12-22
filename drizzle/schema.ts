@@ -8,7 +8,7 @@ export const users = mysqlTable("users", {
   loginMethod: varchar("loginMethod", { length: 64 }),
   // "instructor" is the third role: it opens the instructor dashboard only —
   // never the admin workspace, no matter which screen it tries.
-  role: mysqlEnum("role", ["user", "admin", "instructor"]).default("user").notNull(),
+  role: mysqlEnum("role", ["user", "admin", "instructor", "reception"]).default("user").notNull(),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
   lastSignedIn: timestamp("lastSignedIn").defaultNow().notNull(),
@@ -91,6 +91,14 @@ export const students = mysqlTable("academy_students", {
   accessCode: varchar("accessCode", { length: 32 }).notNull().unique(),
   groupId: int("groupId"),
   status: mysqlEnum("status", ["active", "paused"]).default("active").notNull(),
+  // Archived students keep all their history and can be restored by an admin.
+  archivedAt: timestamp("archivedAt"),
+  // Admin-only payment reminder. A YYYY-MM-DD date key (Africa/Cairo wall
+  // clock), optional amount in piastres, and an optional note. There is no
+  // ledger or transaction here: setting a next date moves the reminder forward.
+  nextPaymentDate: varchar("nextPaymentDate", { length: 10 }),
+  nextPaymentAmountMinor: int("nextPaymentAmountMinor"),
+  nextPaymentNote: varchar("nextPaymentNote", { length: 500 }),
   // Phase 2 messaging consent / opt-out. Separate from `status`: pausing a
   // student for academic reasons must never silently re-enable marketing.
   whatsAppConsent: boolean("whatsAppConsent").default(false).notNull(),
@@ -106,7 +114,7 @@ export const students = mysqlTable("academy_students", {
 export const studentCourses = mysqlTable("academy_student_courses", {
   id: int("id").autoincrement().primaryKey(),
   studentId: int("studentId").notNull(),
-  course: mysqlEnum("course", ["Scratch", "Robotics", "Web", "Python"]).notNull(),
+  course: mysqlEnum("course", ["Scratch", "Robotics", "Web", "Python", "Grade10"]).notNull(),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
 });
 
@@ -239,7 +247,7 @@ export const announcements = mysqlTable("academy_announcements", {
 // "Book your spot" on two different screens.
 export const courseOfferings = mysqlTable("academy_course_offerings", {
   id: int("id").autoincrement().primaryKey(),
-  course: mysqlEnum("course", ["Scratch", "Robotics", "Web", "Python"])
+  course: mysqlEnum("course", ["Scratch", "Robotics", "Web", "Python", "Grade10"])
     .notNull()
     .unique(),
   status: mysqlEnum("status", ["live", "coming_soon", "waiting_list"])
@@ -256,7 +264,7 @@ export const courseWaitingList = mysqlTable(
   "academy_course_waiting_list",
   {
     id: int("id").autoincrement().primaryKey(),
-    course: mysqlEnum("course", ["Scratch", "Robotics", "Web", "Python"]).notNull(),
+    course: mysqlEnum("course", ["Scratch", "Robotics", "Web", "Python", "Grade10"]).notNull(),
     name: varchar("name", { length: 160 }).notNull(),
     phone: varchar("phone", { length: 40 }).notNull(),
     email: varchar("email", { length: 320 }),
@@ -291,7 +299,7 @@ export const registrationRequests = mysqlTable(
     school: varchar("school", { length: 200 }).notNull(),
     parentEmail: varchar("parentEmail", { length: 320 }).notNull(),
     parentPhone: varchar("parentPhone", { length: 40 }).notNull(),
-    course: mysqlEnum("course", ["Scratch", "Robotics", "Web", "Python"]).notNull(),
+    course: mysqlEnum("course", ["Scratch", "Robotics", "Web", "Python", "Grade10"]).notNull(),
     gender: varchar("gender", { length: 16 }).notNull(),
     siblingRegistered: boolean("siblingRegistered").default(false).notNull(),
     siblingName: varchar("siblingName", { length: 160 }),
@@ -318,7 +326,7 @@ export const quizAttempts = mysqlTable(
   {
     id: int("id").autoincrement().primaryKey(),
     studentId: int("studentId").notNull(),
-    course: mysqlEnum("course", ["Scratch", "Robotics", "Web", "Python"]).notNull(),
+    course: mysqlEnum("course", ["Scratch", "Robotics", "Web", "Python", "Grade10"]).notNull(),
     lessonId: varchar("lessonId", { length: 64 }).notNull(),
     score: int("score").notNull(),
     total: int("total").notNull(),
@@ -345,18 +353,43 @@ export const assignments = mysqlTable(
   {
     id: int("id").autoincrement().primaryKey(),
     groupId: int("groupId").notNull(),
-    course: mysqlEnum("course", ["Scratch", "Robotics", "Web", "Python"]).notNull(),
+    course: mysqlEnum("course", ["Scratch", "Robotics", "Web", "Python", "Grade10"]).notNull(),
     sessionId: int("sessionId"),
     title: varchar("title", { length: 200 }).notNull(),
     instructions: text("instructions").notNull(),
+    // python_code | text | file — controls the student submission editor.
+    submissionType: mysqlEnum("submissionType", ["python_code", "text", "file"])
+      .default("text")
+      .notNull(),
+    // draft | published — drafts never appear in the student portal.
+    status: mysqlEnum("status", ["draft", "published"])
+      .default("published")
+      .notNull(),
+    publishedAt: timestamp("publishedAt"),
+    notifyParent: boolean("notifyParent").default(false).notNull(),
+    // group = all students in the group/course; students = targetStudentIds only.
+    targetMode: mysqlEnum("targetMode", ["group", "students"])
+      .default("group")
+      .notNull(),
+    // JSON array of student ids when targetMode = "students".
+    targetStudentIds: text("targetStudentIds"),
+    // Set when an assignment was generated from a Python lesson's Home Work.
+    sourceLessonId: varchar("sourceLessonId", { length: 80 }),
     dueAt: timestamp("dueAt"),
-    maxGrade: int("maxGrade").default(100).notNull(),
+    maxGrade: int("maxGrade").default(10).notNull(),
     active: boolean("active").default(true).notNull(),
     createdBy: int("createdBy"),
     createdAt: timestamp("createdAt").defaultNow().notNull(),
     updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
   },
-  table => [index("assignment_group_course").on(table.groupId, table.course)],
+  table => [
+    index("assignment_group_course").on(table.groupId, table.course),
+    uniqueIndex("assignment_group_lesson").on(
+      table.groupId,
+      table.course,
+      table.sourceLessonId,
+    ),
+  ],
 );
 
 export const assignmentSubmissions = mysqlTable(
@@ -367,11 +400,15 @@ export const assignmentSubmissions = mysqlTable(
     studentId: int("studentId").notNull(),
     textResponse: text("textResponse"),
     codeResponse: text("codeResponse"),
-    status: mysqlEnum("status", ["submitted", "graded"]).default("submitted").notNull(),
+    status: mysqlEnum("status", ["submitted", "graded", "returned"])
+      .default("submitted")
+      .notNull(),
     // Computed on the server from the assignment deadline and the receipt time.
     late: boolean("late").default(false).notNull(),
     grade: int("grade"),
     feedback: text("feedback"),
+    // JSON array of { line: number, comment: string } for inline code comments.
+    lineComments: text("lineComments"),
     submittedAt: timestamp("submittedAt").defaultNow().notNull(),
     gradedBy: int("gradedBy"),
     gradedAt: timestamp("gradedAt"),
@@ -381,6 +418,24 @@ export const assignmentSubmissions = mysqlTable(
   table => [
     uniqueIndex("submission_per_student").on(table.assignmentId, table.studentId),
     index("submission_student").on(table.studentId),
+  ],
+);
+
+// Images and files attached to the assignment instructions themselves.
+export const assignmentAttachments = mysqlTable(
+  "academy_assignment_attachments",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    assignmentId: int("assignmentId").notNull(),
+    kind: mysqlEnum("kind", ["image", "file"]).default("file").notNull(),
+    originalName: varchar("originalName", { length: 255 }).notNull(),
+    mimeType: varchar("mimeType", { length: 120 }).notNull(),
+    size: int("size").notNull(),
+    dataBase64: longtext("dataBase64").notNull(),
+    createdAt: timestamp("createdAt").defaultNow().notNull(),
+  },
+  table => [
+    index("assignment_attachment_assignment").on(table.assignmentId),
   ],
 );
 
@@ -425,7 +480,7 @@ export type InsertGroupSession = typeof groupSessions.$inferInsert;
 export type SessionException = typeof sessionExceptions.$inferSelect;
 export type InsertSessionException = typeof sessionExceptions.$inferInsert;
 export type SessionExceptionKind = (typeof sessionExceptions.$inferSelect)["kind"];
-export type CourseName = "Scratch" | "Robotics" | "Web" | "Python";
+export type CourseName = "Scratch" | "Robotics" | "Web" | "Python" | "Grade10";
 
 // ── Curriculum ──────────────────────────────────────────────────────────────
 // Each academy course has one curriculum row; lessons are children of it.
@@ -434,7 +489,7 @@ export type CourseName = "Scratch" | "Robotics" | "Web" | "Python";
 // re-deriving them from static files on every query.
 export const curriculumCurricula = mysqlTable("curriculum_curricula", {
   id: int("id").autoincrement().primaryKey(),
-  course: mysqlEnum("course", ["Scratch", "Robotics", "Web", "Python"]).notNull().unique(),
+  course: mysqlEnum("course", ["Scratch", "Robotics", "Web", "Python", "Grade10"]).notNull().unique(),
   displayName: varchar("displayName", { length: 120 }).notNull(),
   description: text("description"),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
@@ -502,7 +557,7 @@ export const leads = mysqlTable(
     address: varchar("address", { length: 500 }).notNull(),
     parentEmail: varchar("parentEmail", { length: 320 }).notNull(),
     parentPhone: varchar("parentPhone", { length: 20 }).notNull(),
-    course: mysqlEnum("course", ["Scratch", "Robotics", "Web", "Python"]).notNull(),
+    course: mysqlEnum("course", ["Scratch", "Robotics", "Web", "Python", "Grade10"]).notNull(),
     gender: varchar("gender", { length: 16 }).notNull(),
     hasRegisteredSibling: boolean("hasRegisteredSibling").default(false).notNull(),
     siblingName: varchar("siblingName", { length: 160 }),
@@ -668,9 +723,11 @@ export const leadStaff = mysqlTable(
     // message and record payments, but cannot see reports, expenses,
     // salaries or confidential finance settings until an admin grants it.
     canMessaging: boolean("canMessaging").default(true).notNull(),
-    canRecordPayments: boolean("canRecordPayments").default(true).notNull(),
+    // Reception is restricted to leads + messages by default; finance powers
+    // require an explicit admin grant.
+    canRecordPayments: boolean("canRecordPayments").default(false).notNull(),
     canManageSubscriptions: boolean("canManageSubscriptions")
-      .default(true)
+      .default(false)
       .notNull(),
     canViewReports: boolean("canViewReports").default(false).notNull(),
     canManageExpenses: boolean("canManageExpenses").default(false).notNull(),
@@ -710,6 +767,7 @@ export type QuizAttempt = typeof quizAttempts.$inferSelect;
 export type Assignment = typeof assignments.$inferSelect;
 export type AssignmentSubmission = typeof assignmentSubmissions.$inferSelect;
 export type AssignmentFile = typeof assignmentFiles.$inferSelect;
+export type AssignmentAttachment = typeof assignmentAttachments.$inferSelect;
 
 // ── Phase 2 — Messaging, subscriptions, payments, expenses ──────────────────
 // Financial values are integers in piastres (EGP minor units). Dates that
@@ -726,7 +784,7 @@ export const academySettings = mysqlTable("academy_settings", {
 
 export const coursePlans = mysqlTable("academy_course_plans", {
   id: int("id").autoincrement().primaryKey(),
-  course: mysqlEnum("course", ["Scratch", "Robotics", "Web", "Python"])
+  course: mysqlEnum("course", ["Scratch", "Robotics", "Web", "Python", "Grade10"])
     .notNull()
     .unique(),
   // Null means the owner has not configured a price yet; subscriptions then
@@ -751,7 +809,7 @@ export const subscriptions = mysqlTable(
   {
     id: int("id").autoincrement().primaryKey(),
     studentId: int("studentId").notNull(),
-    course: mysqlEnum("course", ["Scratch", "Robotics", "Web", "Python"]).notNull(),
+    course: mysqlEnum("course", ["Scratch", "Robotics", "Web", "Python", "Grade10"]).notNull(),
     type: mysqlEnum("type", ["monthly", "two_months", "one_time"]).notNull(),
     // The price the academy charged for this obligation, in piastres.
     baseAmountMinor: int("baseAmountMinor").notNull(),

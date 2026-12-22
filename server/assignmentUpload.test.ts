@@ -36,14 +36,38 @@ describe("assignment uploads", () => {
   it("rejects a file whose contents do not match its claimed type", () => {
     expect(() =>
       validateAssignmentFile({ name: "photo.png", mimeType: "image/png", dataBase64: pdf }),
-    ).toThrow(/do not match/);
+    ).toThrow(/لا يطابق/);
   });
 
   it("rejects oversized files", () => {
     const oversized = Buffer.alloc(MAX_ASSIGNMENT_FILE_BYTES + 1, 1).toString("base64");
     expect(() =>
       validateAssignmentFile({ name: "big.txt", mimeType: "text/plain", dataBase64: oversized }),
-    ).toThrow(/larger than 3 MB/);
+    ).toThrow(/أكبر من 10MB/);
+  });
+
+  it("accepts a Python code file and infers its type when the browser sends none", () => {
+    const code = Buffer.from("print('hello')\n").toString("base64");
+    const result = validateAssignmentFile({
+      name: "solution.py",
+      mimeType: "",
+      dataBase64: code,
+    });
+    expect(result.mimeType).toBe("text/x-python");
+    expect(result.originalName).toBe("solution.py");
+  });
+
+  it("rejects archives and executables", () => {
+    const zip = Buffer.concat([
+      Buffer.from([0x50, 0x4b, 0x03, 0x04]),
+      Buffer.from("payload"),
+    ]).toString("base64");
+    expect(() =>
+      validateAssignmentFile({ name: "answer.zip", mimeType: "application/zip", dataBase64: zip }),
+    ).toThrow(AssignmentFileError);
+    expect(() =>
+      validateAssignmentFile({ name: "program.exe", mimeType: "text/plain", dataBase64: Buffer.from("abc").toString("base64") }),
+    ).toThrow(AssignmentFileError);
   });
 
   it("rejects an empty payload", () => {

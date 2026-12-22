@@ -798,28 +798,30 @@ export const curriculumPhases: CurriculumPhase[] = [
     id: 1,
     month: 1,
     en: "HTML Foundations",
-    meta: "Month 1 · 4 sessions",
+    // The session count is appended by the roadmap card, so the meta stays
+    // the month alone — anything more renders twice on the card.
+    meta: "Month 1",
     color: "from-cyan-300 to-blue-400",
   },
   {
     id: 2,
     month: 2,
     en: "HTML Attributes, Media & Forms",
-    meta: "Month 2 · 4 sessions",
+    meta: "Month 2",
     color: "from-sky-300 to-cyan-400",
   },
   {
     id: 3,
     month: 3,
     en: "CSS Foundations",
-    meta: "Month 3 · 4 sessions",
+    meta: "Month 3",
     color: "from-violet-300 to-purple-400",
   },
   {
     id: 4,
     month: 4,
     en: "CSS Layout & Build",
-    meta: "Month 4 · 4 sessions",
+    meta: "Month 4",
     color: "from-fuchsia-300 to-pink-400",
   },
   {

@@ -1,12 +1,12 @@
 export const COOKIE_NAME = "app_session_id";
 export const ONE_YEAR_MS = 1000 * 60 * 60 * 24 * 365;
 export const AXIOS_TIMEOUT_MS = 30_000;
-export const UNAUTHED_ERR_MSG = 'Please login (10001)';
-export const NOT_ADMIN_ERR_MSG = 'You do not have required permission (10002)';
+export const UNAUTHED_ERR_MSG = 'يرجى تسجيل الدخول أولًا';
+export const NOT_ADMIN_ERR_MSG = 'ليس لديك صلاحية لتنفيذ هذا الإجراء';
 // Shared by every instructor-endpoint refusal so the different reasons a
 // non-instructor might want to learn — missing role, deactivated, deleted —
 // read exactly the same over the wire.
-export const NOT_INSTRUCTOR_ERR_MSG = 'You do not have required permission (10003)';
+export const NOT_INSTRUCTOR_ERR_MSG = 'ليس لديك صلاحية الوصول إلى بوابة المدرّب';
 
 // One-time nonce cookie that binds an OAuth login to the browser that started
 // it. The `__Host-` prefix forces the cookie host-only (Secure, Path=/, no

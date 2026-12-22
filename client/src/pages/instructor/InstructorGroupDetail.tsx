@@ -371,6 +371,11 @@ export default function InstructorGroupDetail({
       <InstructorAssignments
         groupId={groupId}
         courses={groupCourses}
+        students={detail.students.map(student => ({
+          id: student.id,
+          name: student.name,
+          courses: student.courses,
+        }))}
         sessions={detail.sessions.map(session => ({
           id: session.id,
           dayOfWeek: session.dayOfWeek,

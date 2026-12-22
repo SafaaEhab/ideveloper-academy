@@ -20,11 +20,11 @@ export const PYTHON_LOGO = "/curriculum/session1/hero-coding-robot.jpg";
 export const SCRATCH_LOGO = "https://res.cloudinary.com/alhiemg0/image/upload/logoscratch.png";
 
 const PYTHON_PHASES: Record<number, string> = {
-  1: "Foundations",
-  2: "Decisions",
-  3: "Loops",
-  4: "Problem Solving",
-  5: "Lists & Functions",
+  1: "أساسيات Python",
+  2: "الصيغ والقرارات",
+  3: "الحلقات والتكرار",
+  4: "حل المشكلات",
+  5: "القوائم والدوال",
 };
 
 function MiniTile({ children }: { children: ReactNode }) {
@@ -37,36 +37,55 @@ function MiniTile({ children }: { children: ReactNode }) {
 
 type ArtProps = {
   lesson: LessonArtLesson;
+  /** Override the unit chip when a course's roadmap phase differs from its textbook unit. */
+  unitNumber?: number;
   total: number;
   phaseNames: Record<number, string>;
   /** Fallback art when a session has no `heroImage`. Omit for a plain mark. */
   logo?: string;
   mark?: ReactNode;
   alt?: string;
+  /**
+   * Interface badge words. The defaults are Arabic because the portal
+   * interface is Arabic for every course, even when the lesson content itself
+   * stays English.
+   */
+  labels?: { session?: string; month?: string; phase?: string };
 };
 
 export default function LessonArt({
   lesson,
+  unitNumber,
   total,
   phaseNames,
   logo,
   mark,
   alt,
+  labels,
 }: ArtProps) {
-  const ghost = String(lesson.number).padStart(2, "0");
   const art = lesson.heroImage ?? logo;
+  const sessionLabel = labels?.session ?? "الجلسة";
+  const monthLabel = labels?.month ?? "الشهر";
+  const phaseLabel = labels?.phase ?? "المرحلة";
 
   return (
     <div className="mt-6 overflow-hidden rounded-2xl border border-border/60 bg-card shadow-sm">
       <div className="flex flex-wrap items-center gap-2 px-5 pt-5">
         <Badge variant="secondary" className="rounded-full">
-          Session {ghost} / {total}
+          {sessionLabel}{" "}
+          <bdi dir="ltr" className="inline-block">
+            {lesson.number} / {total}
+          </bdi>
         </Badge>
         <Badge variant="outline" className="rounded-full">
-          Month {lesson.month}
+          {monthLabel} <bdi dir="ltr">{unitNumber ?? lesson.month}</bdi>
         </Badge>
         <Badge variant="outline" className="rounded-full">
-          {phaseNames[lesson.phase] ?? `Phase ${lesson.phase}`}
+          {phaseNames[lesson.phase] ?? (
+            <>
+              {phaseLabel} <bdi dir="ltr">{lesson.phase}</bdi>
+            </>
+          )}
         </Badge>
       </div>
       <div className="m-4 flex h-[260px] items-center justify-center overflow-hidden rounded-xl bg-white p-3 md:h-[340px]">

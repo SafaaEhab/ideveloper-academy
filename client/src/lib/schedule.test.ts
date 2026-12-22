@@ -359,6 +359,15 @@ describe("findConflicts", () => {
   it("has no opinion about a lone session", () => {
     expect(findConflicts([occurrence()]).size).toBe(0);
   });
+
+  it("flags overlapping groups as shared-room conflicts even with different groups/instructors", () => {
+    const conflicts = findConflicts([
+      occurrence({ key: "a", groupId: 10, groupName: "Python A", startTime: "17:00", endTime: "18:30" }),
+      occurrence({ key: "b", groupId: 11, groupName: "Web B", startTime: "18:00", endTime: "19:00" }),
+    ]);
+    expect(conflicts.has("a")).toBe(true);
+    expect(conflicts.has("b")).toBe(true);
+  });
 });
 
 describe("layoutOverlaps", () => {

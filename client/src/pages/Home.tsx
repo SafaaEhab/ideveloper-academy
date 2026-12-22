@@ -133,12 +133,12 @@ export default function Home() {
 
               <Reveal delay={390}>
                 <div className="mt-10">
-                  <a href="#courses">
-                    <Button size="lg" className="rounded-full px-7 shadow-xl shadow-primary/20">
+                  <Button asChild size="lg" className="rounded-full px-7 shadow-xl shadow-primary/20">
+                    <a href="#courses">
                       {t.browseCourses}
                       <ArrowUpLeft className="ms-2 h-5 w-5" />
-                    </Button>
-                  </a>
+                    </a>
+                  </Button>
                 </div>
               </Reveal>
 
@@ -186,7 +186,7 @@ export default function Home() {
         </section>
 
         {/* Journey / promo */}
-        <section id="journey" className="border-y border-border/60 bg-card/40 py-16">
+        <section id="journey" className="scroll-mt-24 border-y border-border/60 bg-card/40 py-16">
           <div className="mx-auto max-w-7xl px-5 lg:px-8">
             <Reveal>
               <h2 className="text-2xl font-bold tracking-tight md:text-4xl">{t.journeyTitle}</h2>
@@ -265,7 +265,7 @@ export default function Home() {
         </section>
 
         {/* About / offerings */}
-        <section id="about" className="border-y border-border/60 bg-card/40 py-16">
+        <section id="about" className="scroll-mt-24 border-y border-border/60 bg-card/40 py-16">
           <div className="mx-auto max-w-7xl px-5 lg:px-8">
             <Reveal>
               <h2 className="text-2xl font-bold tracking-tight md:text-4xl">{t.aboutTitle}</h2>
@@ -291,7 +291,7 @@ export default function Home() {
         </section>
 
         {/* Courses */}
-        <section id="courses" className="py-16 lg:py-24">
+        <section id="courses" className="scroll-mt-24 py-16 lg:py-24">
           <div className="mx-auto max-w-7xl px-5 lg:px-8">
             <div className="max-w-2xl">
               <Reveal>
@@ -304,7 +304,14 @@ export default function Home() {
 
             <div className="mt-12 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
               {COURSES.map((course, index) => {
-                const status = statusByCourse.get(course.title as "Scratch" | "Robotics" | "Web" | "Python");
+                const status = statusByCourse.get(
+                  (course.name ?? course.title) as
+                    | "Scratch"
+                    | "Robotics"
+                    | "Web"
+                    | "Python"
+                    | "Grade10"
+                );
                 return (
                 <Reveal key={course.slug} delay={(index % 4) * 80}>
                   <article
@@ -327,16 +334,16 @@ export default function Home() {
 
                     <div className="flex flex-1 flex-col p-5">
                       <div className="flex items-center justify-between gap-2">
-                        <h3 className="text-lg font-bold" dir="ltr">
+                        <h3 className="text-lg font-bold" dir={course.name ? "rtl" : "ltr"}>
                           {course.title}
                         </h3>
                         {status && !availabilityUnavailable ? (
-                          <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary">
+                          <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary">
                             {status === "live" ? "متاح" : status === "waiting_list" ? "قائمة انتظار" : "قريبًا"}
                           </span>
                         ) : null}
                       </div>
-                      <div className="mt-3 flex flex-wrap gap-2 text-[11px] font-semibold text-primary">
+                      <div className="mt-3 flex flex-wrap gap-2 text-xs font-semibold text-primary">
                         {course.facts.map(fact => (
                           <span key={fact} className="rounded-full bg-primary/10 px-2.5 py-1">
                             {fact}
@@ -345,14 +352,15 @@ export default function Home() {
                       </div>
                       <p className="mt-4 flex-1 text-sm leading-7 text-muted-foreground">{course.description}</p>
                       {status === "live" || availabilityUnavailable ? (
-                        <a
-                          href={buildCourseEnquiryLink(course.title)}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="mt-6 block"
-                        >
-                          <Button className="w-full rounded-full">{t.bookSeat}</Button>
-                        </a>
+                        <Button asChild className="mt-6 w-full rounded-full">
+                          <a
+                            href={buildCourseEnquiryLink(course.title)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            {t.bookSeat}
+                          </a>
+                        </Button>
                       ) : (
                         <Button
                           type="button"
@@ -374,7 +382,7 @@ export default function Home() {
         </section>
 
         {/* Student projects */}
-        <section id="projects" className="py-16">
+        <section id="projects" className="scroll-mt-24 py-16">
           <div className="mx-auto max-w-7xl px-5 lg:px-8">
             <Reveal>
               <div className="rounded-[2rem] border border-border bg-gradient-to-br from-primary/15 via-background to-background p-8 md:p-12">
@@ -424,18 +432,22 @@ export default function Home() {
             </ul>
             <Reveal delay={200}>
               <div className="mt-8">
-                <a href={waLink} target="_blank" rel="noopener noreferrer" className="inline-block">
-                  <Button size="lg" className="rounded-full px-8 shadow-xl shadow-primary/20">
+                <Button
+                  asChild
+                  size="lg"
+                  className="h-auto max-w-full whitespace-normal rounded-full px-5 py-3 text-center leading-7 shadow-xl shadow-primary/20 sm:px-8"
+                >
+                  <a href={waLink} target="_blank" rel="noopener noreferrer">
                     {t.ctaButton}
-                  </Button>
-                </a>
+                  </a>
+                </Button>
               </div>
             </Reveal>
           </div>
         </section>
 
         {/* FAQ */}
-        <section id="faq" className="py-16 lg:py-24">
+        <section id="faq" className="scroll-mt-24 py-16 lg:py-24">
           <div className="mx-auto max-w-4xl px-5 lg:px-8">
             <Reveal>
               <h2 className="text-center text-2xl font-bold tracking-tight md:text-4xl">{t.faqTitle}</h2>
@@ -457,7 +469,7 @@ export default function Home() {
         </section>
 
         {/* Achievements */}
-        <section id="achievements" className="border-t border-border/60 bg-card/40 py-16">
+        <section id="achievements" className="scroll-mt-24 border-t border-border/60 bg-card/40 py-16">
           <div className="mx-auto max-w-7xl px-5 lg:px-8">
             <Reveal>
               <div className="flex flex-col justify-between gap-5 md:flex-row md:items-end">

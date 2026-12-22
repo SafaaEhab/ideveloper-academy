@@ -20,24 +20,30 @@ import { tryWriteAudit } from "./audit";
 import { checkRateLimit, rateLimitKey } from "./_core/password";
 import { cloudinaryConfigurationStatus, destroyImage, ownedPublicId, uploadImage } from "./_core/cloudinary";
 import { eq, inArray } from "drizzle-orm";
-import { getDb, getStudentByCode, getStudentById, insertStudentWithCourses, listAchievements, listGroups, listStudents, createAccessCode, deleteAchievement, getAchievement, insertAchievement, updateAchievement, listAnnouncements, getActiveAnnouncement, insertAnnouncement, updateAnnouncement, setOnlyAnnouncementEnabled, deleteAnnouncement, listGroupSessions, insertGroupSession, updateGroupSession, deleteGroupSession, deleteSessionsForGroup, listSessionExceptions, insertSessionException, deleteSessionException, listAdminInvites, addAdminInvite, removeAdminInvite, isAllowedAdminEmail, listAccessRequests, upsertAccessRequest, approveAccessRequest, deleteAccessRequest, createPendingAccount, getCredentialByEmail, listInstructors, getInstructor, createInstructorAccount, updateInstructorById, deleteInstructorById, listInstructorGroups, getGroupDetailForInstructor, isSessionAuthorizedForInstructor, isStudentInGroup, upsertEvaluation, listEvaluations, listCourseOfferings, updateCourseOffering, upsertWaitingListRequest, listWaitingListRequests, updateWaitingListStatus, getWaitingListRequest, deleteWaitingListRequest, upsertRegistrationRequest, listRegistrationRequests, countPendingRegistrationRequests, updateRegistrationStatus, approveRegistrationRequest, setStudentLessonCompletion, recordQuizAttempt, getStudentLearningRecord, createAssignment, getAssignment, updateAssignment, listAssignmentsForGroup, listGroupSubmissions, getSubmissionWithAssignment, getAssignmentFile, listAssignmentsForStudent, upsertAssignmentSubmission, gradeAssignmentSubmission } from "./db";
+import { getDb, getStudentByCode, getStudentById, insertStudentWithCourses, listAchievements, listGroups, listStudents, listArchivedStudents, listPaymentReminderCandidates, resolveStudentPaymentReminder, createAccessCode, deleteAchievement, getAchievement, insertAchievement, updateAchievement, listAnnouncements, getActiveAnnouncement, insertAnnouncement, updateAnnouncement, setOnlyAnnouncementEnabled, deleteAnnouncement, listGroupSessions, insertGroupSession, updateGroupSession, deleteGroupSession, deleteSessionsForGroup, listSessionExceptions, insertSessionException, deleteSessionException, listAdminInvites, addAdminInvite, removeAdminInvite, isAllowedAdminEmail, listAccessRequests, upsertAccessRequest, approveAccessRequest, deleteAccessRequest, createPendingAccount, getCredentialByEmail, listInstructors, getInstructor, createInstructorAccount, updateInstructorById, deleteInstructorById, listInstructorGroups, getGroupDetailForInstructor, isSessionAuthorizedForInstructor, isStudentInGroup, upsertEvaluation, listEvaluations, listCourseOfferings, updateCourseOffering, upsertWaitingListRequest, listWaitingListRequests, updateWaitingListStatus, getWaitingListRequest, deleteWaitingListRequest, upsertRegistrationRequest, listRegistrationRequests, countPendingRegistrationRequests, updateRegistrationStatus, approveRegistrationRequest, setStudentLessonCompletion, recordQuizAttempt, getStudentLearningRecord, createAssignment, getAssignment, updateAssignment, listAssignmentsForGroup, listGroupSubmissions, getSubmissionWithAssignment, getAssignmentFile, listAssignmentsForStudent, upsertAssignmentSubmission, gradeAssignmentSubmission, addAssignmentAttachment, listAssignmentAttachmentsForGroup, parseTargetStudentIds } from "./db";
+import {
+  notifyAssignmentPublished,
+  notifySubmissionReviewed,
+  syncCurriculumHomeworkForGroup,
+  syncCurriculumHomeworkForGroups,
+} from "./assignments";
+import { parseLineComments } from "@shared/assignments";
 import { findCourseLesson, gradeQuiz, type ServerCourse } from "./curriculum";
 import { AssignmentFileError, validateAssignmentFile } from "./assignmentUpload";
 import { notifyAdminRegistrationRequest } from "./_core/mailer";
 import {
+  assignmentAttachments,
   assignments,
   assignmentFiles,
   assignmentSubmissions,
   groups,
   groupSessions,
-  payments,
   quizAttempts,
   registrationRequests,
   studentCourses,
   studentEvaluations,
   studentProgress,
   students,
-  subscriptions,
 } from "../drizzle/schema";
 import {
   addLeadEmployee,
@@ -49,8 +55,11 @@ import {
   listLeadEmployees,
   listLeads,
   logLeadContact,
+  MAX_LEAD_OVERDUE_HOURS,
+  MIN_LEAD_OVERDUE_HOURS,
   removeLeadEmployee,
   resolveLeadActor,
+  setLeadOverdueHours,
   updateLead,
   updateLeadEmployee,
   updateLeadStatus,
@@ -62,12 +71,10 @@ import {
 } from "./leadSync";
 import { googleSheetsStatus } from "./googleSheets";
 import { LEAD_STATUSES, NOT_INTERESTED_REASONS } from "@shared/leads";
-import { messagingRouter } from "./messagingRouter";
-import { financeRouter } from "./financeRouter";
-import { resolvePhase2Actor, publicPhase2Permissions } from "./permissions";
-import { getStudentFinance } from "./finance";
+import { buildPaymentReminderAlerts } from "@shared/paymentReminders";
+import { dateKeyInTimeZone, isValidDateKey } from "@shared/time";
 
-const courseSchema = z.enum(["Scratch", "Robotics", "Web", "Python"]);
+const courseSchema = z.enum(["Scratch", "Robotics", "Web", "Python", "Grade10"]);
 const PORTAL_MAX_ATTEMPTS = 30;
 
 // ── Shared form validation ──────────────────────────────────────────────────
@@ -111,12 +118,12 @@ const imageUrlSchema = z
 const timeSchema = z
   .string()
   .trim()
-  .regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use a 24-hour time like 17:00");
+  .regex(/^([01]\d|2[0-3]):[0-5]\d$/, "اكتب الوقت بصيغة 24 ساعة مثل 17:00");
 
 const dateKeySchema = z
   .string()
   .trim()
-  .regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a date");
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "اختر تاريخًا");
 
 function isRealDateKey(value: string): boolean {
   const [year, month, day] = value.split("-").map(Number);
@@ -132,8 +139,54 @@ function isRealDateKey(value: string): boolean {
 /** Analytics dates must be real calendar days, not just the right shape. */
 const analyticsDateKeySchema = dateKeySchema.refine(
   isRealDateKey,
-  "Pick a real date",
+  "اختر تاريخًا صحيحًا",
 );
+
+// ── Admin-only payment reminder fields ─────────────────────────────────────
+const paymentReminderDateInputSchema = z
+  .string()
+  .trim()
+  .refine(value => value === "" || isValidDateKey(value), "اختر تاريخًا صحيحًا")
+  .nullable()
+  .optional();
+const paymentReminderAmountInputSchema = z
+  .number()
+  .int("اكتب مبلغًا صحيحًا")
+  .positive("المبلغ يجب أن يكون أكبر من صفر")
+  .max(1_000_000_000, "المبلغ أكبر من الحد المسموح")
+  .nullable()
+  .optional();
+const paymentReminderNoteInputSchema = z
+  .string()
+  .trim()
+  .max(500, "الملاحظة طويلة جدًا")
+  .nullable()
+  .optional();
+
+type ReminderFieldsInput = {
+  nextPaymentDate?: string | null;
+  nextPaymentAmountMinor?: number | null;
+  nextPaymentNote?: string | null;
+};
+
+/**
+ * Returns null when the reminder fields were not part of an update (so other
+ * edits never wipe a reminder by accident). Clearing the date clears the
+ * optional amount and note at the same time.
+ */
+function normalizeReminderFields(input: ReminderFieldsInput) {
+  if (input.nextPaymentDate === undefined) return null;
+  const nextPaymentDate = input.nextPaymentDate?.trim() || null;
+  return {
+    nextPaymentDate,
+    nextPaymentAmountMinor: nextPaymentDate
+      ? input.nextPaymentAmountMinor ?? null
+      : null,
+    nextPaymentNote: nextPaymentDate
+      ? input.nextPaymentNote?.trim() || null
+      : null,
+  };
+}
 
 const analyticsRangeShape = {
   from: analyticsDateKeySchema.optional(),
@@ -144,7 +197,7 @@ const rangeIsOrdered = (value: { from?: string; to?: string }) =>
   !value.from || !value.to || value.from <= value.to;
 
 const rangeMessage = {
-  message: "The start date must be on or before the end date",
+  message: "تاريخ البداية يجب أن يكون قبل تاريخ النهاية أو مساويًا له",
   path: ["to"],
 };
 
@@ -202,14 +255,14 @@ const studentPerformanceSchema = z
  * the refinement applied only by the routes that need it.
  */
 const instructorFormSchema = z.object({
-  name: z.string().trim().min(2, "Write the instructor's name").max(160),
+  name: z.string().trim().min(2, "اكتب اسم المدرّب").max(160),
   email: z
     .string()
     .trim()
     .toLowerCase()
-    .email("Enter a valid email")
+    .email("اكتب بريدًا إلكترونيًا صحيحًا")
     .max(320),
-  password: z.string().min(8, "Use at least 8 characters").max(200),
+  password: z.string().min(8, "استخدم 8 أحرف على الأقل").max(200),
   phone: optionalPhoneSchema,
   title: z.string().trim().max(120).optional().or(z.literal("")),
 });
@@ -235,7 +288,7 @@ const endsAfterStart = (value: { startTime: string; endTime: string }) =>
   value.endTime > value.startTime;
 
 const endsAfterStartMessage = {
-  message: "The session has to end after it starts",
+  message: "يجب أن تنتهي الحصة بعد وقت بدايتها",
   path: ["endTime"],
 };
 
@@ -276,19 +329,19 @@ async function assertAssignableInstructor(instructorId: number | null | undefine
   if (!instructor) {
     throw new TRPCError({
       code: "BAD_REQUEST",
-      message: "The selected instructor no longer exists",
+      message: "المدرّب المختار لم يعد موجودًا",
     });
   }
   if (!instructor.active) {
     throw new TRPCError({
       code: "BAD_REQUEST",
-      message: "This instructor account is deactivated",
+      message: "حساب هذا المدرّب موقوف",
     });
   }
 }
 
 const groupFormSchema = z.object({
-  name: z.string().trim().min(2, "Group name is too short").max(120),
+  name: z.string().trim().min(2, "اسم المجموعة قصير جدًا").max(120),
   level: z.string().trim().max(80).optional().or(z.literal("")),
   scheduleDays: z.string().trim().max(200).optional().or(z.literal("")),
   scheduleTime: z.string().trim().max(80).optional().or(z.literal("")),
@@ -327,20 +380,20 @@ const sessionExceptionSchema = z
     value =>
       value.kind === "cancelled" || Boolean(value.startTime && value.endTime),
     {
-      message: "A moved session needs a start and end time",
+      message: "الحصة المنقولة تحتاج وقت بداية ونهاية",
       path: ["startTime"],
     },
   )
   .refine(
     value =>
       !value.startTime || !value.endTime || value.endTime > value.startTime,
-    { message: "The session has to end after it starts", path: ["endTime"] },
+    { message: "يجب أن تنتهي الحصة بعد وقت بدايتها", path: ["endTime"] },
   );
 
 /** The achievement form. Everything but the body text is optional. */
 const achievementSchema = z.object({
   title: z.string().trim().max(200).optional().or(z.literal("")),
-  description: z.string().trim().min(1, "Write what the achievement was"),
+  description: z.string().trim().min(1, "اكتب وصف الإنجاز"),
   achievedOn: z.string().trim().max(60).optional().or(z.literal("")),
   imageUrl: imageUrlSchema,
   tag: z.string().trim().max(60).optional().or(z.literal("")),
@@ -416,15 +469,19 @@ function announcementValues(input: z.infer<typeof announcementSchema>) {
 /** Public registration. The sibling phone is required only when that answer is yes. */
 const registrationSchema = z
   .object({
-    fullName: z.string().trim().min(2, "Write the student's full name").max(160),
+    fullName: z.string().trim().min(2, "اكتب اسم الطالب بالكامل").max(160),
     phone: phoneSchema,
-    age: z.number().int().min(6, "Age must be between 6 and 17").max(17, "Age must be between 6 and 17"),
-    address: z.string().trim().min(2, "Write the address").max(500),
-    school: z.string().trim().min(2, "Write the school").max(200),
-    parentEmail: z.string().trim().toLowerCase().email("Enter a valid email").max(320),
+    age: z
+      .number()
+      .int()
+      .min(6, "العمر المتاح من 6 إلى 17 سنة")
+      .max(17, "العمر المتاح من 6 إلى 17 سنة"),
+    address: z.string().trim().min(2, "اكتب العنوان").max(500),
+    school: z.string().trim().min(2, "اكتب المدرسة").max(200),
+    parentEmail: z.string().trim().toLowerCase().email("اكتب بريد إلكتروني صحيح").max(320),
     parentPhone: phoneSchema,
     course: courseSchema,
-    gender: z.enum(["male", "female"], { message: "Choose the gender" }),
+    gender: z.enum(["male", "female"], { message: "اختر الجنس" }),
     siblingRegistered: z.boolean(),
     siblingName: z.string().trim().max(160).optional().or(z.literal("")),
     siblingPhone: optionalPhoneSchema,
@@ -434,7 +491,7 @@ const registrationSchema = z
     value =>
       !value.siblingRegistered ||
       (Boolean(value.siblingName?.trim()) && validatePhone(value.siblingPhone).ok),
-    { message: "Add the sibling's name and a valid phone number", path: ["siblingPhone"] },
+    { message: "أضف اسم الأخ / الأخت ورقم هاتف صحيح", path: ["siblingPhone"] },
   );
 
 // ── Leads dashboard inputs ──────────────────────────────────────────────────
@@ -481,7 +538,6 @@ const leadUpdateSchema = z.object({
   internalNotes: z.string().max(10_000).nullable().optional(),
   nextFollowUpDate: nullableLeadDateInput,
   assignedEmployeeId: z.number().int().positive().nullable().optional(),
-  whatsAppOptOut: z.boolean().optional(),
   customerNotes: z.string().max(10_000).nullable().optional(),
 });
 
@@ -493,23 +549,36 @@ const leadContactSchema = z.object({
 
 const waitingListSchema = z.object({
   course: courseSchema,
-  name: z.string().trim().min(2, "Write your name").max(160),
+  name: z.string().trim().min(2, "اكتب اسمك").max(160),
   phone: phoneSchema,
-  email: z.string().trim().toLowerCase().email("Enter a valid email").max(320).optional().or(z.literal("")),
+  email: z.string().trim().toLowerCase().email("اكتب بريدًا إلكترونيًا صحيحًا").max(320).optional().or(z.literal("")),
   note: z.string().trim().max(500).optional().or(z.literal("")),
 });
 
 const courseStatusSchema = z.enum(["live", "coming_soon", "waiting_list"]);
 
+const assignmentAttachmentInputSchema = z.object({
+  kind: z.enum(["image", "file"]).default("file"),
+  name: z.string().trim().min(1).max(255),
+  mimeType: z.string().trim().max(120),
+  dataBase64: z.string().min(1).max(16_000_000),
+});
+
 const assignmentFields = z.object({
   groupId: z.number().int().positive(),
   course: courseSchema,
   sessionId: z.number().int().positive().nullable().optional(),
-  title: z.string().trim().min(2, "Write a title").max(200),
-  instructions: z.string().trim().min(10, "Write the assignment instructions").max(10_000),
+  title: z.string().trim().min(2, "اكتب عنوان الواجب").max(200),
+  instructions: z.string().trim().min(1, "اكتب تعليمات الواجب").max(10_000),
+  submissionType: z.enum(["python_code", "text", "file"]).default("text"),
+  status: z.enum(["draft", "published"]).default("published"),
+  notifyParent: z.boolean().default(false),
+  targetMode: z.enum(["group", "students"]).default("group"),
+  targetStudentIds: z.array(z.number().int().positive()).max(2000).optional(),
+  attachments: z.array(assignmentAttachmentInputSchema).max(20).optional(),
   // ISO datetime-local from the form; empty means "no deadline".
   dueAt: z.string().trim().max(40).optional().or(z.literal("")),
-  maxGrade: z.number().int().min(1).max(1000).default(100),
+  maxGrade: z.number().int().min(1).max(1000).default(10),
 });
 
 const assignmentSubmissionSchema = z.object({
@@ -519,28 +588,177 @@ const assignmentSubmissionSchema = z.object({
   file: z
     .object({
       name: z.string().trim().min(1).max(255),
-      mimeType: z.string().trim().min(3).max(120),
+      mimeType: z.string().trim().max(120),
       // Base64 only; the server recalculates the decoded byte length.
-      dataBase64: z.string().min(1).max(12_000_000),
+      dataBase64: z.string().min(1).max(16_000_000),
     })
     .nullable()
     .optional(),
 });
 
-const gradeSchema = z.object({
-  submissionId: z.number().int().positive(),
-  grade: z.number().int().min(0).max(1000),
-  feedback: z.string().trim().max(4000).optional().or(z.literal("")),
+const gradeLineCommentSchema = z.object({
+  line: z.number().int().min(1).max(10_000),
+  comment: z.string().trim().min(1, "اكتب نص التعليق").max(1000),
 });
 
+const gradeSchema = z.object({
+  submissionId: z.number().int().positive(),
+  grade: z.number().int().min(0).max(1000).nullable().optional(),
+  feedback: z.string().trim().max(4000).optional().or(z.literal("")),
+  decision: z.enum(["graded", "returned"]).default("graded"),
+  lineComments: z.array(gradeLineCommentSchema).max(200).optional(),
+});
+
+function validateAssignmentAttachments(
+  attachments:
+    | {
+        kind: "image" | "file";
+        name: string;
+        mimeType: string;
+        dataBase64: string;
+      }[]
+    | undefined,
+) {
+  if (!attachments?.length) return [];
+  return attachments.map(attachment => {
+    try {
+      const file = validateAssignmentFile({
+        name: attachment.name,
+        mimeType: attachment.mimeType,
+        dataBase64: attachment.dataBase64,
+      });
+      return {
+        kind: file.mimeType.startsWith("image/") ? ("image" as const) : ("file" as const),
+        originalName: file.originalName,
+        mimeType: file.mimeType,
+        size: file.size,
+        dataBase64: file.dataBase64,
+      };
+    } catch (error) {
+      throw new TRPCError({
+        code: "BAD_REQUEST",
+        message:
+          error instanceof AssignmentFileError
+            ? error.message
+            : "تعذر قبول الملف المرفق",
+      });
+    }
+  });
+}
+
+async function saveAssignmentAttachments(
+  assignmentId: number,
+  attachments: ReturnType<typeof validateAssignmentAttachments>,
+) {
+  for (const attachment of attachments) {
+    await addAssignmentAttachment({ assignmentId, ...attachment });
+  }
+}
+
+function resolveAssignmentTargets(
+  input: {
+    targetMode: "group" | "students";
+    targetStudentIds?: number[];
+  },
+  studentIds: number[],
+  course: string,
+  studentsWithCourses?: { id: number; courses: string[] }[],
+): number[] | null {
+  if (input.targetMode !== "students") return null;
+  const allowed = new Set(
+    studentsWithCourses
+      ? studentsWithCourses
+          .filter(student => student.courses.includes(course))
+          .map(student => student.id)
+      : studentIds,
+  );
+  const selected = Array.from(new Set(input.targetStudentIds ?? []));
+  if (!selected.length) {
+    throw new TRPCError({
+      code: "BAD_REQUEST",
+      message: "اختر طالبًا واحدًا على الأقل للواجب",
+    });
+  }
+  if (selected.some(id => !allowed.has(id))) {
+    throw new TRPCError({
+      code: "BAD_REQUEST",
+      message: "بعض الطلاب المختارين لا ينتمون لهذه المجموعة أو الكورس",
+    });
+  }
+  return selected;
+}
+
+async function loadGroupStudentDetails(groupId: number) {
+  const db = await getDb();
+  if (!db) return [];
+  const rows = await db
+    .select({ student: students, course: studentCourses.course })
+    .from(students)
+    .leftJoin(studentCourses, eq(studentCourses.studentId, students.id))
+    .where(eq(students.groupId, groupId))
+    .orderBy(students.name);
+  const byId = new Map<number, { id: number; name: string; courses: any[] }>();
+  for (const row of rows) {
+    const entry = byId.get(row.student.id) ?? {
+      id: row.student.id,
+      name: row.student.name,
+      courses: [],
+    };
+    if (row.course) entry.courses.push(row.course);
+    byId.set(row.student.id, entry);
+  }
+  return Array.from(byId.values());
+}
+
+async function buildAssignmentView(
+  groupId: number,
+  detail: { students: { id: number; name: string; courses: any[] }[] },
+  groupName?: string,
+) {
+  const [assignmentRows, submissionRows, attachmentRows] = await Promise.all([
+    listAssignmentsForGroup(groupId),
+    listGroupSubmissions(groupId),
+    listAssignmentAttachmentsForGroup(groupId),
+  ]);
+  return assignmentRows.map(assignment => {
+    const targetIds =
+      assignment.targetMode === "students"
+        ? parseTargetStudentIds(assignment.targetStudentIds)
+        : detail.students
+            .filter(student => student.courses.includes(assignment.course))
+            .map(student => student.id);
+    const submissions = submissionRows
+      .filter(row => row.submission.assignmentId === assignment.id)
+      .map(row => ({
+        ...row.submission,
+        studentName: row.studentName,
+        studentEmail: row.studentEmail,
+        fileId: row.fileId,
+        fileName: row.fileName,
+        fileMimeType: row.fileMimeType,
+      }));
+    const submittedIds = new Set(submissions.map(row => row.studentId));
+    return {
+      ...assignment,
+      groupName: groupName ?? null,
+      attachments: attachmentRows.filter(
+        attachment => attachment.assignmentId === assignment.id,
+      ),
+      submissions,
+      targetStudentCount: targetIds.length,
+      notSubmittedCount: targetIds.filter(id => !submittedIds.has(id)).length,
+    };
+  });
+}
+
 const quizSubmissionSchema = z.object({
-  course: z.enum(["Scratch", "Web", "Python"]),
+  course: z.enum(["Scratch", "Web", "Python", "Grade10"]),
   lessonId: z.string().trim().min(1).max(64),
   answers: z.array(z.number().int().min(-1).max(50)).max(100),
 });
 
 const lessonCompletionSchema = z.object({
-  course: z.enum(["Scratch", "Web", "Python"]),
+  course: z.enum(["Scratch", "Web", "Python", "Grade10"]),
   lessonId: z.string().trim().min(1).max(64),
   completed: z.boolean(),
 });
@@ -550,15 +768,13 @@ function parseDueAt(value: string | undefined): Date | null {
   if (!trimmed) return null;
   const date = new Date(trimmed);
   if (Number.isNaN(date.getTime())) {
-    throw new TRPCError({ code: "BAD_REQUEST", message: "Pick a valid due date" });
+    throw new TRPCError({ code: "BAD_REQUEST", message: "اختر موعد تسليم صحيحًا" });
   }
   return date;
 }
 
 export const appRouter = router({
   system: systemRouter,
-  messaging: messagingRouter,
-  finance: financeRouter,
   auth: router({
     // `isOwner` rides along so the panel can decide whether to show the admin
     // roster tab. It is only ever true for the single account pinned in the
@@ -567,13 +783,11 @@ export const appRouter = router({
       const user = opts.ctx.user;
       if (!user) return null;
       const leadActor = await resolveLeadActor(user);
-      const phase2Actor = await resolvePhase2Actor(user);
       return {
         ...user,
         isOwner: isOwnerUser(user),
         leadAccess: leadActor.leadAccess,
         canConvertLeads: leadActor.canConvert,
-        phase2: publicPhase2Permissions(phase2Actor),
       };
     }),
     logout: publicProcedure.mutation(({ ctx }) => {
@@ -597,7 +811,7 @@ export const appRouter = router({
         if (!checkRateLimit(rateLimitKey(ctx.req, "portal"), PORTAL_MAX_ATTEMPTS)) {
           throw new TRPCError({
             code: "TOO_MANY_REQUESTS",
-            message: "Too many lookups. Wait a moment and try again.",
+            message: "محاولات بحث كثيرة. انتظر قليلًا وجرّب مرة أخرى.",
           });
         }
         const student = await getStudentByCode(input.accessCode);
@@ -633,7 +847,7 @@ export const appRouter = router({
         if (!result) {
           throw new TRPCError({
             code: "NOT_FOUND",
-            message: "That student is no longer available",
+            message: "هذا الطالب لم يعد متاحًا",
           });
         }
         return result;
@@ -660,22 +874,17 @@ export const appRouter = router({
         })),
       };
     }),
-    // The student sees only their own subscriptions and ledger. The id comes
-    // from the signed portal cookie, never from the request.
-    finance: studentProcedure.query(async ({ ctx }) => {
-      return getStudentFinance(ctx.student.id);
-    }),
     setLessonComplete: studentProcedure
       .input(lessonCompletionSchema)
       .mutation(async ({ input, ctx }) => {
         if (!ctx.student.courses.includes(input.course)) {
           throw new TRPCError({
             code: "FORBIDDEN",
-            message: "This course is not enrolled for this student.",
+            message: "هذا الكورس غير مسجّل لهذا الطالب.",
           });
         }
         if (!findCourseLesson(input.course as ServerCourse, input.lessonId)) {
-          throw new TRPCError({ code: "NOT_FOUND", message: "That lesson does not exist" });
+          throw new TRPCError({ code: "NOT_FOUND", message: "هذا الدرس غير موجود" });
         }
         await setStudentLessonCompletion({
           // Never trust a student id from the browser: this is the signed
@@ -693,14 +902,14 @@ export const appRouter = router({
         if (!ctx.student.courses.includes(input.course)) {
           throw new TRPCError({
             code: "FORBIDDEN",
-            message: "This course is not enrolled for this student.",
+            message: "هذا الكورس غير مسجّل لهذا الطالب.",
           });
         }
         // The score is calculated from the server's own answer key. The client
         // only sends the option indexes it selected.
         const graded = gradeQuiz(input.course as ServerCourse, input.lessonId, input.answers);
         if (!graded) {
-          throw new TRPCError({ code: "NOT_FOUND", message: "That quiz does not exist" });
+          throw new TRPCError({ code: "NOT_FOUND", message: "هذا الاختبار غير موجود" });
         }
         await recordQuizAttempt({
           studentId: ctx.student.id,
@@ -710,11 +919,13 @@ export const appRouter = router({
           total: graded.total,
           answers: input.answers,
         });
-        // Preserve the portal's existing behaviour: a quiz with at least one
-        // correct answer completes the session. Repeated submissions simply add
+        // A session is only marked complete when the student answers every
+        // question and scores at least 60 percent. The client blocks the
+        // submit button until every question is answered; this is the
+        // authoritative server-side gate. Repeated submissions simply add
         // another historical attempt.
         let completed = false;
-        if (graded.score > 0) {
+        if (graded.total > 0 && graded.score / graded.total >= 0.6) {
           await setStudentLessonCompletion({
             studentId: ctx.student.id,
             course: input.course,
@@ -731,28 +942,51 @@ export const appRouter = router({
         } as const;
       }),
     assignments: studentProcedure.query(async ({ ctx }) => {
+      if (ctx.student.groupId != null) {
+        await syncCurriculumHomeworkForGroup(ctx.student.groupId).catch(
+          () => undefined,
+        );
+      }
       const rows = await listAssignmentsForStudent({
         id: ctx.student.id,
         groupId: ctx.student.groupId,
         courses: ctx.student.courses,
       });
-      return rows.map(row => ({
-        assignment: row.assignment,
-        submission: row.submission
-          ? {
-              id: row.submission.id,
-              status: row.submission.status,
-              late: row.submission.late,
-              grade: row.submission.grade,
-              feedback: row.submission.feedback,
-              submittedAt: row.submission.submittedAt,
-              textResponse: row.submission.textResponse,
-              codeResponse: row.submission.codeResponse,
-              fileId: row.fileId,
-              fileName: row.fileName,
-            }
-          : null,
-      }));
+      return rows.map(row => {
+        const attachments = (
+          (row as { attachments?: { id: number; kind: string; originalName: string; mimeType: string; size: number }[] })
+            .attachments ?? []
+        ).map(attachment => ({
+          ...attachment,
+          url: `/api/assignment-attachments/${attachment.id}`,
+        }));
+        return {
+          assignment: {
+            ...row.assignment,
+            attachments,
+          },
+          submission: row.submission
+            ? {
+                id: row.submission.id,
+                status: row.submission.status,
+                late: row.submission.late,
+                grade: row.submission.grade,
+                feedback: row.submission.feedback,
+                lineComments: parseLineComments(
+                  (row.submission as { lineComments?: string | null }).lineComments ??
+                    null,
+                ),
+                submittedAt: row.submission.submittedAt,
+                textResponse: row.submission.textResponse,
+                codeResponse: row.submission.codeResponse,
+                fileId: row.fileId,
+                fileName: row.fileName,
+                fileMimeType:
+                  (row as { fileMimeType?: string | null }).fileMimeType ?? null,
+              }
+            : null,
+        };
+      });
     }),
     submitAssignment: studentProcedure
       .input(assignmentSubmissionSchema)
@@ -766,15 +1000,41 @@ export const appRouter = router({
         if (!match) {
           throw new TRPCError({
             code: "FORBIDDEN",
-            message: "This assignment is not available to this student.",
+            message: "هذا الواجب غير متاح لهذا الطالب.",
+          });
+        }
+        if (match.submission?.status === "graded") {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: "تم تصحيح هذا الواجب ولا يمكن إعادة تسليمه",
           });
         }
         const hasText = Boolean(input.textResponse?.trim());
         const hasCode = Boolean(input.codeResponse?.trim());
+        const submissionType =
+          (match.assignment as { submissionType?: string }).submissionType ?? null;
+        if (submissionType === "python_code" && !hasCode) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: "اكتب كود الحل أولًا",
+          });
+        }
+        if (submissionType === "text" && !hasText) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: "اكتب إجابة الواجب أولًا",
+          });
+        }
+        if (submissionType === "file" && !input.file) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: "ارفع ملف الحل أولًا",
+          });
+        }
         if (!hasText && !hasCode && !input.file) {
           throw new TRPCError({
             code: "BAD_REQUEST",
-            message: "Write an answer, add code, or attach a file before submitting.",
+            message: "اكتب إجابتك أو الكود أو أرفق ملفًا قبل التسليم.",
           });
         }
         let file: ReturnType<typeof validateAssignmentFile> | null = null;
@@ -787,7 +1047,7 @@ export const appRouter = router({
               message:
                 error instanceof AssignmentFileError
                   ? error.message
-                  : "That file could not be accepted.",
+                  : "تعذر قبول الملف المرفق",
             });
           }
         }
@@ -814,7 +1074,7 @@ export const appRouter = router({
           throw new TRPCError({
             code: "BAD_REQUEST",
             message:
-              error instanceof Error ? error.message : "The submission could not be saved",
+              error instanceof Error ? error.message : "تعذر حفظ التسليم",
           });
         }
       }),
@@ -842,7 +1102,7 @@ export const appRouter = router({
         if (!checkRateLimit(rateLimitKey(ctx.req, "registration"), 5)) {
           throw new TRPCError({
             code: "TOO_MANY_REQUESTS",
-            message: "Too many registration requests. Try again in a little while.",
+            message: "طلبات التسجيل كثيرة جدًا. جرّب مرة أخرى بعد قليل.",
           });
         }
         const { lead, duplicate, duplicateMessage } =
@@ -890,7 +1150,7 @@ export const appRouter = router({
         if (!checkRateLimit(rateLimitKey(ctx.req, "waiting-list"), 8)) {
           throw new TRPCError({
             code: "TOO_MANY_REQUESTS",
-            message: "Too many requests. Try again in a little while.",
+            message: "طلبات كثيرة جدًا. جرّب مرة أخرى بعد قليل.",
           });
         }
         const result = await upsertWaitingListRequest({
@@ -909,17 +1169,17 @@ export const appRouter = router({
       .input(z.object({
         email: z.string().email(),
         name: z.string().trim().max(120).optional().or(z.literal("")),
-        password: z.string().min(8, "Use at least 8 characters").max(200),
+        password: z.string().min(8, "استخدم 8 أحرف على الأقل").max(200),
       }))
       .mutation(async ({ input, ctx }) => {
         const email = input.email.trim().toLowerCase();
         const key = rateLimitKey(ctx.req, `access:${email}`);
         if (!checkRateLimit(key)) {
-          throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "Too many requests. Try again in a few minutes." });
+          throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "طلبات كثيرة جدًا. جرّب مرة أخرى بعد دقائق." });
         }
         // Already allowed? Nothing to ask for, and no reason to email the owner.
         if (await isAllowedAdminEmail(email)) {
-          throw new TRPCError({ code: "CONFLICT", message: "This email already has admin access." });
+          throw new TRPCError({ code: "CONFLICT", message: "هذا البريد لديه صلاحية أدمن بالفعل." });
         }
         // An address that already signed up keeps the password it signed up with.
         // Overwriting it here would quietly hand the owner the ability to sign in
@@ -966,7 +1226,45 @@ export const appRouter = router({
       };
     }),
     students: adminProcedure.query(() => listStudents()),
+    archivedStudents: adminProcedure.query(() => listArchivedStudents()),
     groups: adminProcedure.query(() => listGroups()),
+    // Admin-only dashboard alerts: active, non-archived students with a next
+    // payment date inside the 3-day window, today, or already overdue.
+    paymentReminders: adminProcedure.query(async () => {
+      const candidates = await listPaymentReminderCandidates();
+      return buildPaymentReminderAlerts(
+        candidates,
+        dateKeyInTimeZone(new Date()),
+      );
+    }),
+    // «تم الدفع» confirmation: move the reminder to its next date, or clear it.
+    resolvePaymentReminder: adminProcedure
+      .input(
+        z.object({
+          studentId: z.number().int().positive(),
+          nextPaymentDate: z
+            .string()
+            .trim()
+            .refine(value => isValidDateKey(value), "اختر تاريخًا صحيحًا")
+            .nullable(),
+        }),
+      )
+      .mutation(async ({ input }) => {
+        const resolved = await resolveStudentPaymentReminder(
+          input.studentId,
+          input.nextPaymentDate,
+        );
+        if (!resolved) {
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: "هذا الطالب غير متاح لتذكير الدفع",
+          });
+        }
+        return {
+          success: true as const,
+          cancelled: input.nextPaymentDate === null,
+        };
+      }),
     // Academy-wide performance. One server-side loader returns the overview,
     // timeline, group/instructor/course breakdowns and a paginated student
     // table; the browser never computes the authoritative numbers.
@@ -989,7 +1287,7 @@ export const appRouter = router({
         if (!result) {
           throw new TRPCError({
             code: "NOT_FOUND",
-            message: "That student no longer exists",
+            message: "هذا الطالب لم يعد موجودًا",
           });
         }
         return result;
@@ -997,7 +1295,9 @@ export const appRouter = router({
     // ── قائمة المسموح لهم بالدخول على اللوحة ─────────────────────────────────
     // Owner-only: these four are what reveal who holds access and who is waiting
     // for it, so an invited admin gets the same FORBIDDEN a stranger would.
-    admins: ownerProcedure.query(() => listAdminInvites()),
+    admins: ownerProcedure.query(({ ctx }) =>
+      listAdminInvites(ctx.user?.email ?? null),
+    ),
     accessRequests: ownerProcedure.query(() => listAccessRequests()),
     addAdmin: ownerProcedure.input(z.object({ email: z.string().email() })).mutation(async ({ input, ctx }) => {
       await addAdminInvite(input.email, ctx.user?.email ?? null);
@@ -1017,12 +1317,12 @@ export const appRouter = router({
       return { success: true };
     }),
     createGroup: adminProcedure.input(groupFormSchema).mutation(async ({ input }) => {
-      const db = await getDb(); if (!db) throw new Error("Database unavailable");
+      const db = await getDb(); if (!db) throw new Error("تعذّر الاتصال بقاعدة البيانات. جرّب مرة أخرى.");
       await db.insert(groups).values(groupValues(input)); return { success: true };
     }),
     /** Finds a group by the name the admin typed, creating it when it is new. */
-    ensureGroup: adminProcedure.input(z.object({ name: z.string().trim().min(2, "Group name is too short").max(120) })).mutation(async ({ input }) => {
-      const db = await getDb(); if (!db) throw new Error("Database unavailable");
+    ensureGroup: adminProcedure.input(z.object({ name: z.string().trim().min(2, "اسم المجموعة قصير جدًا").max(120) })).mutation(async ({ input }) => {
+      const db = await getDb(); if (!db) throw new Error("تعذّر الاتصال بقاعدة البيانات. جرّب مرة أخرى.");
       const name = input.name.trim();
       const [existing] = await db.select().from(groups).where(eq(groups.name, name)).limit(1);
       if (existing) return { id: existing.id, created: false };
@@ -1030,11 +1330,11 @@ export const appRouter = router({
       return { id: Number(result[0].insertId), created: true };
     }),
     updateGroup: adminProcedure.input(groupFormSchema.extend({ id: z.number() })).mutation(async ({ input }) => {
-      const db = await getDb(); if (!db) throw new Error("Database unavailable");
+      const db = await getDb(); if (!db) throw new Error("تعذّر الاتصال بقاعدة البيانات. جرّب مرة أخرى.");
       await db.update(groups).set(groupValues(input)).where(eq(groups.id, input.id)); return { success: true };
     }),
     deleteGroup: adminProcedure.input(z.object({ id: z.number() })).mutation(async ({ input }) => {
-      const db = await getDb(); if (!db) throw new Error("Database unavailable");
+      const db = await getDb(); if (!db) throw new Error("تعذّر الاتصال بقاعدة البيانات. جرّب مرة أخرى.");
       // The calendar rows and their one-off exceptions have nowhere to point now.
       await deleteSessionsForGroup(input.id);
       await db.transaction(async tx => {
@@ -1056,73 +1356,235 @@ export const appRouter = router({
             await tx.delete(assignmentFiles).where(inArray(assignmentFiles.submissionId, submissionIds));
             await tx.delete(assignmentSubmissions).where(inArray(assignmentSubmissions.id, submissionIds));
           }
+          await tx.delete(assignmentAttachments).where(inArray(assignmentAttachments.assignmentId, assignmentIds));
           await tx.delete(assignments).where(inArray(assignments.id, assignmentIds));
         }
         await tx.delete(groups).where(eq(groups.id, input.id));
       });
       return { success: true };
     }),
-    createStudent: adminProcedure.input(z.object({ name: z.string().min(2), email: z.string().email().optional().or(z.literal("")), phone: phoneSchema, groupId: z.number().nullable().optional(), courses: z.array(courseSchema).min(1) })).mutation(async ({ input }) => {
-      const db = await getDb(); if (!db) throw new Error("Database unavailable");
-      const accessCode = await createAccessCode();
-      await db.transaction(tx =>
-        insertStudentWithCourses(tx, {
+    createStudent: adminProcedure
+      .input(
+        z.object({
+          name: z.string().min(2),
+          email: z.string().email().optional().or(z.literal("")),
+          phone: phoneSchema,
+          groupId: z.number().nullable().optional(),
+          courses: z.array(courseSchema).min(1),
+          nextPaymentDate: paymentReminderDateInputSchema,
+          nextPaymentAmountMinor: paymentReminderAmountInputSchema,
+          nextPaymentNote: paymentReminderNoteInputSchema,
+        }),
+      )
+      .mutation(async ({ input }) => {
+        const db = await getDb(); if (!db) throw new Error("تعذّر الاتصال بقاعدة البيانات. جرّب مرة أخرى.");
+        const accessCode = await createAccessCode();
+        const reminder = normalizeReminderFields(input);
+        await db.transaction(tx =>
+          insertStudentWithCourses(tx, {
+            name: input.name,
+            email: input.email || null,
+            phone: input.phone,
+            groupId: input.groupId ?? null,
+            courses: input.courses,
+            ...(reminder ?? {}),
+          }, accessCode),
+        );
+        return { success: true, accessCode };
+      }),
+    updateStudent: adminProcedure
+      .input(
+        z.object({
+          id: z.number(),
+          name: z.string().min(2),
+          email: z.string().email().optional().or(z.literal("")),
+          phone: phoneSchema,
+          groupId: z.number().nullable().optional(),
+          status: z.enum(["active", "paused"]),
+          courses: z.array(courseSchema).min(1),
+          nextPaymentDate: paymentReminderDateInputSchema,
+          nextPaymentAmountMinor: paymentReminderAmountInputSchema,
+          nextPaymentNote: paymentReminderNoteInputSchema,
+        }),
+      )
+      .mutation(async ({ input }) => {
+        const db = await getDb(); if (!db) throw new Error("تعذّر الاتصال بقاعدة البيانات. جرّب مرة أخرى.");
+        const reminder = normalizeReminderFields(input);
+        const values: Partial<typeof students.$inferInsert> = {
           name: input.name,
           email: input.email || null,
           phone: input.phone,
           groupId: input.groupId ?? null,
-          courses: input.courses,
-        }, accessCode),
-      );
-      return { success: true, accessCode };
-    }),
-    updateStudent: adminProcedure.input(z.object({ id: z.number(), name: z.string().min(2), email: z.string().email().optional().or(z.literal("")), phone: phoneSchema, groupId: z.number().nullable().optional(), status: z.enum(["active", "paused"]), courses: z.array(courseSchema).min(1) })).mutation(async ({ input }) => {
-      const db = await getDb(); if (!db) throw new Error("Database unavailable");
-      await db.update(students).set({ name: input.name, email: input.email || null, phone: input.phone, groupId: input.groupId ?? null, status: input.status }).where(eq(students.id, input.id));
-      await db.delete(studentCourses).where(eq(studentCourses.studentId, input.id));
-      await db.insert(studentCourses).values(input.courses.map(course => ({ studentId: input.id, course })));
+          status: input.status,
+          ...(reminder ?? {}),
+        };
+        await db.update(students).set(values).where(eq(students.id, input.id));
+        await db.delete(studentCourses).where(eq(studentCourses.studentId, input.id));
+        await db.insert(studentCourses).values(input.courses.map(course => ({ studentId: input.id, course })));
+        return { success: true };
+      }),
+    // Student deletion is soft archive: financial rows, submissions, grades and
+    // history stay intact so the account can be restored without data loss.
+    archiveStudent: adminProcedure.input(z.object({ id: z.number().int().positive() })).mutation(async ({ input }) => {
+      const db = await getDb(); if (!db) throw new Error("تعذّر الاتصال بقاعدة البيانات. جرّب مرة أخرى.");
+      await db.update(students).set({ archivedAt: new Date() }).where(eq(students.id, input.id));
       return { success: true };
     }),
-    deleteStudent: adminProcedure.input(z.object({ id: z.number() })).mutation(async ({ input }) => {
-      const db = await getDb(); if (!db) throw new Error("Database unavailable");
-      await db.transaction(async tx => {
-        // Financial rows are receipts, not personal data: never erase them as a
-        // side effect of deleting a profile. The admin must settle them first.
-        const [subscription] = await tx
-          .select({ id: subscriptions.id })
-          .from(subscriptions)
-          .where(eq(subscriptions.studentId, input.id))
-          .limit(1);
-        const [payment] = await tx
-          .select({ id: payments.id })
-          .from(payments)
-          .where(eq(payments.studentId, input.id))
-          .limit(1);
-        if (subscription || payment) {
-          throw new TRPCError({
-            code: "PRECONDITION_FAILED",
-            message: "هذا الطالب له سجلات مالية. أوقف حسابه أو راجع اشتراكاته ومدفوعاته قبل الحذف.",
-          });
-        }
-        const ownedSubmissions = await tx
-          .select({ id: assignmentSubmissions.id })
-          .from(assignmentSubmissions)
-          .where(eq(assignmentSubmissions.studentId, input.id));
-        const submissionIds = ownedSubmissions.map(row => row.id);
-        if (submissionIds.length > 0) {
-          await tx.delete(assignmentFiles).where(inArray(assignmentFiles.submissionId, submissionIds));
-          await tx.delete(assignmentSubmissions).where(inArray(assignmentSubmissions.id, submissionIds));
-        }
-        await tx.delete(studentCourses).where(eq(studentCourses.studentId, input.id));
-        await tx.delete(studentEvaluations).where(eq(studentEvaluations.studentId, input.id));
-        await tx.delete(quizAttempts).where(eq(quizAttempts.studentId, input.id));
-        await tx.delete(studentProgress).where(eq(studentProgress.studentId, input.id));
-        // Registration requests stay as history; just detach the deleted profile.
-        await tx.update(registrationRequests).set({ studentId: null }).where(eq(registrationRequests.studentId, input.id));
-        await tx.delete(students).where(eq(students.id, input.id));
-      });
+    deleteStudent: adminProcedure.input(z.object({ id: z.number().int().positive() })).mutation(async ({ input }) => {
+      const db = await getDb(); if (!db) throw new Error("تعذّر الاتصال بقاعدة البيانات. جرّب مرة أخرى.");
+      await db.update(students).set({ archivedAt: new Date() }).where(eq(students.id, input.id));
       return { success: true };
     }),
+    restoreStudent: adminProcedure.input(z.object({ id: z.number().int().positive() })).mutation(async ({ input }) => {
+      const db = await getDb(); if (!db) throw new Error("تعذّر الاتصال بقاعدة البيانات. جرّب مرة أخرى.");
+      await db.update(students).set({ archivedAt: null }).where(eq(students.id, input.id));
+      return { success: true };
+    }),
+    // ── Phase 3 assignments (admin) ─────────────────────────────────────────
+    assignments: adminProcedure
+      .input(
+        z.object({
+          groupId: z.number().int().positive().optional(),
+          sessionId: z.number().int().positive().optional(),
+        }),
+      )
+      .query(async ({ input }) => {
+        const db = await getDb();
+        if (!db) return { assignments: [] };
+        let groupIds: number[] = [];
+        if (input.groupId) {
+          groupIds = [input.groupId];
+        } else if (input.sessionId) {
+          const sessionRows = await db
+            .select({ groupId: groupSessions.groupId })
+            .from(groupSessions)
+            .where(eq(groupSessions.id, input.sessionId))
+            .limit(1);
+          groupIds = sessionRows[0] ? [sessionRows[0].groupId] : [];
+        } else {
+          const rows = await db.select({ id: groups.id }).from(groups);
+          groupIds = rows.map(row => row.id);
+        }
+        await syncCurriculumHomeworkForGroups(groupIds);
+        const assignmentRows: Awaited<ReturnType<typeof buildAssignmentView>> = [];
+        for (const groupId of groupIds) {
+          const groupRows = await db
+            .select()
+            .from(groups)
+            .where(eq(groups.id, groupId))
+            .limit(1);
+          if (!groupRows[0]) continue;
+          const detailStudents = await loadGroupStudentDetails(groupId);
+          const views = await buildAssignmentView(
+            groupId,
+            { students: detailStudents },
+            groupRows[0].name,
+          );
+          assignmentRows.push(
+            ...views.filter(
+              assignment =>
+                !input.sessionId ||
+                assignment.sessionId === input.sessionId ||
+                assignment.sessionId == null,
+            ),
+          );
+        }
+        return { assignments: assignmentRows };
+      }),
+    createAssignment: adminProcedure
+      .input(assignmentFields)
+      .mutation(async ({ input, ctx }) => {
+        const db = await getDb();
+        if (!db) throw new Error("تعذّر الاتصال بقاعدة البيانات. جرّب مرة أخرى.");
+        const groupRows = await db
+          .select()
+          .from(groups)
+          .where(eq(groups.id, input.groupId))
+          .limit(1);
+        if (!groupRows[0]) {
+          throw new TRPCError({ code: "NOT_FOUND", message: "المجموعة غير موجودة" });
+        }
+        if (input.sessionId != null) {
+          const sessionRows = await db
+            .select()
+            .from(groupSessions)
+            .where(eq(groupSessions.id, input.sessionId))
+            .limit(1);
+          if (!sessionRows[0] || sessionRows[0].groupId !== input.groupId) {
+            throw new TRPCError({
+              code: "BAD_REQUEST",
+              message: "هذه الحصة لا تنتمي لهذه المجموعة",
+            });
+          }
+        }
+        const detailStudents = await loadGroupStudentDetails(input.groupId);
+        const targetIds = resolveAssignmentTargets(
+          input,
+          detailStudents.map(student => student.id),
+          input.course,
+          detailStudents,
+        );
+        const attachments = validateAssignmentAttachments(input.attachments);
+        const status = input.status ?? "published";
+        const id = await createAssignment({
+          groupId: input.groupId,
+          course: input.course,
+          sessionId: input.sessionId ?? null,
+          title: input.title,
+          instructions: input.instructions,
+          submissionType: input.submissionType ?? "text",
+          status,
+          publishedAt: status === "published" ? new Date() : null,
+          notifyParent: input.notifyParent ?? false,
+          targetMode: input.targetMode ?? "group",
+          targetStudentIds: targetIds,
+          dueAt: parseDueAt(input.dueAt),
+          maxGrade: input.maxGrade ?? 10,
+          createdBy: ctx.user?.id ?? null,
+        });
+        await saveAssignmentAttachments(id, attachments);
+        if (status === "published") await notifyAssignmentPublished(id);
+        return { success: true, id };
+      }),
+    updateAssignment: adminProcedure
+      .input(assignmentFields.extend({ id: z.number().int().positive() }))
+      .mutation(async ({ input }) => {
+        const db = await getDb();
+        if (!db) throw new Error("تعذّر الاتصال بقاعدة البيانات. جرّب مرة أخرى.");
+        const existing = await getAssignment(input.id);
+        if (!existing) {
+          throw new TRPCError({ code: "NOT_FOUND", message: "هذا الواجب غير موجود" });
+        }
+        const detailStudents = await loadGroupStudentDetails(input.groupId);
+        const targetIds = resolveAssignmentTargets(
+          input,
+          detailStudents.map(student => student.id),
+          input.course,
+          detailStudents,
+        );
+        const attachments = validateAssignmentAttachments(input.attachments);
+        const status = input.status ?? existing.status;
+        const becomingPublished =
+          status === "published" && existing.status !== "published";
+        await updateAssignment(input.id, {
+          title: input.title,
+          instructions: input.instructions,
+          submissionType: input.submissionType ?? existing.submissionType,
+          status,
+          publishedAt:
+            status === "published"
+              ? existing.publishedAt ?? new Date()
+              : null,
+          notifyParent: input.notifyParent ?? existing.notifyParent,
+          targetMode: input.targetMode ?? "group",
+          targetStudentIds: targetIds,
+          dueAt: parseDueAt(input.dueAt),
+          maxGrade: input.maxGrade ?? existing.maxGrade,
+        });
+        await saveAssignmentAttachments(input.id, attachments);
+        if (becomingPublished) await notifyAssignmentPublished(input.id);
+        return { success: true };
+      }),
     // ── Course availability ─────────────────────────────────────────────────
     courseOfferings: adminProcedure.query(() => listCourseOfferings()),
     updateCourseStatus: adminProcedure
@@ -1149,7 +1611,7 @@ export const appRouter = router({
         } catch (error) {
           throw new TRPCError({
             code: "BAD_REQUEST",
-            message: error instanceof Error ? error.message : "The request could not be approved",
+            message: error instanceof Error ? error.message : "تعذّر اعتماد الطلب",
           });
         }
       }),
@@ -1197,9 +1659,13 @@ export const appRouter = router({
       }),
     // ── Achievements ─────────────────────────────────────────────────────────
     achievements: adminProcedure.query(() => listAchievements()),
-    uploadConfigured: adminProcedure.query(() => cloudinaryConfigurationStatus()),
+    uploadConfigured: adminProcedure.query(() => {
+      // Env var names stay on the server; the UI only needs availability.
+      const { upload, storage } = cloudinaryConfigurationStatus();
+      return { upload, storage };
+    }),
     uploadAchievementImage: adminProcedure
-      .input(z.object({ dataUrl: z.string().min(32, "That file could not be read") }))
+      .input(z.object({ dataUrl: z.string().min(32, "تعذّرت قراءة الملف") }))
       .mutation(({ input }) => uploadImage(input.dataUrl)),
     createAchievement: adminProcedure.input(achievementSchema).mutation(async ({ input }) => {
       const id = await insertAchievement(achievementValues(input));
@@ -1264,7 +1730,7 @@ export const appRouter = router({
       return { success: true };
     }),
     saveSessionException: adminProcedure.input(sessionExceptionSchema).mutation(async ({ input }) => {
-      const db = await getDb(); if (!db) throw new Error("Database unavailable");
+      const db = await getDb(); if (!db) throw new Error("تعذّر الاتصال بقاعدة البيانات. جرّب مرة أخرى.");
       // Omitted times inherit the series' own times, so "move it to next week"
       // only needs a new date.
       const [session] = await db
@@ -1272,10 +1738,10 @@ export const appRouter = router({
         .from(groupSessions)
         .where(eq(groupSessions.id, input.sessionId))
         .limit(1);
-      if (!session) throw new Error("That session no longer exists");
+      if (!session) throw new Error("هذه الحصة لم تعد موجودة");
       const moveToDate = input.moveToDate?.trim() ? input.moveToDate.trim() : null;
       if (moveToDate === input.dateKey) {
-        throw new Error("Pick a different date, or cancel this session instead");
+        throw new Error("اختر تاريخًا مختلفًا أو ألغِ هذه الحصة بدلًا من ذلك");
       }
       const id = await insertSessionException({
         sessionId: input.sessionId,
@@ -1304,7 +1770,7 @@ export const appRouter = router({
         } catch (error) {
           // The known duplicates read as form errors, everything else as a
           // genuine failure — but either way the caller sees one message.
-          throw error instanceof Error ? error : new Error("Could not create the instructor");
+          throw error instanceof Error ? error : new Error("تعذّر إنشاء حساب المدرّب");
         }
         return { success: true, id };
       }),
@@ -1315,7 +1781,7 @@ export const appRouter = router({
           // Editing allows leaving the password untouched, and the panel's
           // activate/deactivate switch uses the same route.
           .extend({
-            password: z.string().min(8, "Use at least 8 characters").max(200).optional().or(z.literal("")),
+            password: z.string().min(8, "استخدم 8 أحرف على الأقل").max(200).optional().or(z.literal("")),
             active: z.boolean().optional(),
           }),
       )
@@ -1331,7 +1797,7 @@ export const appRouter = router({
             password: password ? password : undefined,
           });
         } catch (error) {
-          throw error instanceof Error ? error : new Error("Could not update the instructor");
+          throw error instanceof Error ? error : new Error("تعذّر تحديث حساب المدرّب");
         }
         return { success: true };
       }),
@@ -1488,7 +1954,42 @@ export const appRouter = router({
           });
         }
       }),
-    syncConfig: adminProcedure.query(() => googleSheetsStatus()),
+    syncConfig: adminProcedure.query(() => {
+      // Never send environment variable names to the browser.
+      const { missing: _missing, ...status } = googleSheetsStatus();
+      return status;
+    }),
+    setOverdueHours: adminProcedure
+      .input(
+        z.object({
+          hours: z
+            .number()
+            .int("مدة التنبيه يجب أن تكون رقمًا صحيحًا")
+            .min(
+              MIN_LEAD_OVERDUE_HOURS,
+              `مدة التنبيه يجب ألا تقل عن ${MIN_LEAD_OVERDUE_HOURS} ساعة`
+            )
+            .max(
+              MAX_LEAD_OVERDUE_HOURS,
+              `مدة التنبيه يجب ألا تتجاوز ${MAX_LEAD_OVERDUE_HOURS} ساعة`
+            ),
+        }),
+      )
+      .mutation(async ({ input, ctx }) => {
+        try {
+          const overdueHours = await setLeadOverdueHours(
+            input.hours,
+            ctx.user?.id ?? null,
+          );
+          return { success: true as const, overdueHours };
+        } catch (error) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message:
+              error instanceof Error ? error.message : "تعذر حفظ مدة التنبيه",
+          });
+        }
+      }),
     retrySync: leadAccessProcedure
       .input(z.object({ id: z.number().int().positive() }))
       .mutation(async ({ input, ctx }) => {
@@ -1561,24 +2062,52 @@ export const appRouter = router({
         if (!detail) {
           throw new TRPCError({ code: "FORBIDDEN", message: NOT_INSTRUCTOR_ERR_MSG });
         }
-        const [assignmentRows, submissionRows] = await Promise.all([
-          listAssignmentsForGroup(input.groupId),
-          listGroupSubmissions(input.groupId),
-        ]);
+        await syncCurriculumHomeworkForGroup(input.groupId).catch(() => undefined);
         return {
-          assignments: assignmentRows.map(assignment => ({
-            ...assignment,
-            submissions: submissionRows
-              .filter(row => row.submission.assignmentId === assignment.id)
-              .map(row => ({
-                ...row.submission,
-                studentName: row.studentName,
-                fileId: row.fileId,
-                fileName: row.fileName,
-              })),
-          })),
+          assignments: await buildAssignmentView(input.groupId, detail),
         };
       }),
+    pendingAssignments: instructorProcedure.query(async ({ ctx }) => {
+      const groups = await listInstructorGroups(ctx.instructor.id);
+      const assignmentsOut: Awaited<ReturnType<typeof buildAssignmentView>> = [];
+      const pending: Array<
+        Awaited<ReturnType<typeof buildAssignmentView>>[number]["submissions"][number] & {
+          groupId: number;
+          groupName: string;
+          assignmentTitle: string;
+          assignmentCourse: string;
+          assignmentMaxGrade: number;
+          assignmentSubmissionType: string;
+        }
+      > = [];
+      for (const group of groups) {
+        const detail = await getGroupDetailForInstructor(ctx.instructor.id, group.id);
+        if (!detail) continue;
+        await syncCurriculumHomeworkForGroup(group.id).catch(() => undefined);
+        const views = await buildAssignmentView(group.id, detail, group.name);
+        for (const view of views) {
+          assignmentsOut.push(view);
+          for (const submission of view.submissions) {
+            if (submission.status !== "submitted") continue;
+            pending.push({
+              ...submission,
+              groupId: group.id,
+              groupName: group.name,
+              assignmentTitle: view.title,
+              assignmentCourse: view.course,
+              assignmentMaxGrade: view.maxGrade,
+              assignmentSubmissionType: view.submissionType,
+            });
+          }
+        }
+      }
+      pending.sort(
+        (left, right) =>
+          new Date(left.submittedAt).getTime() -
+          new Date(right.submittedAt).getTime(),
+      );
+      return { assignments: assignmentsOut, pending };
+    }),
     createAssignment: instructorProcedure
       .input(assignmentFields)
       .mutation(async ({ input, ctx }) => {
@@ -1587,18 +2116,34 @@ export const appRouter = router({
           throw new TRPCError({ code: "FORBIDDEN", message: NOT_INSTRUCTOR_ERR_MSG });
         }
         if (input.sessionId != null && !detail.sessions.some(session => session.id === input.sessionId)) {
-          throw new TRPCError({ code: "BAD_REQUEST", message: "That session does not belong to this group" });
+          throw new TRPCError({ code: "BAD_REQUEST", message: "هذه الحصة لا تنتمي لهذه المجموعة" });
         }
+        const targetIds = resolveAssignmentTargets(
+          input,
+          detail.students.map(student => student.id),
+          input.course,
+          detail.students,
+        );
+        const attachments = validateAssignmentAttachments(input.attachments);
+        const status = input.status ?? "published";
         const id = await createAssignment({
           groupId: input.groupId,
           course: input.course,
           sessionId: input.sessionId ?? null,
           title: input.title,
           instructions: input.instructions,
+          submissionType: input.submissionType ?? "text",
+          status,
+          publishedAt: status === "published" ? new Date() : null,
+          notifyParent: input.notifyParent ?? false,
+          targetMode: input.targetMode ?? "group",
+          targetStudentIds: targetIds,
           dueAt: parseDueAt(input.dueAt),
-          maxGrade: input.maxGrade,
+          maxGrade: input.maxGrade ?? 10,
           createdBy: ctx.user?.id ?? null,
         });
+        await saveAssignmentAttachments(id, attachments);
+        if (status === "published") await notifyAssignmentPublished(id);
         return { success: true, id };
       }),
     updateAssignment: instructorProcedure
@@ -1610,17 +2155,38 @@ export const appRouter = router({
         }
         const existing = await getAssignment(input.id);
         if (!existing || existing.groupId !== input.groupId) {
-          throw new TRPCError({ code: "NOT_FOUND", message: "That assignment no longer exists" });
+          throw new TRPCError({ code: "NOT_FOUND", message: "هذا الواجب لم يعد موجودًا" });
         }
         if (input.sessionId != null && !detail.sessions.some(session => session.id === input.sessionId)) {
-          throw new TRPCError({ code: "BAD_REQUEST", message: "That session does not belong to this group" });
+          throw new TRPCError({ code: "BAD_REQUEST", message: "هذه الحصة لا تنتمي لهذه المجموعة" });
         }
+        const targetIds = resolveAssignmentTargets(
+          input,
+          detail.students.map(student => student.id),
+          input.course,
+          detail.students,
+        );
+        const attachments = validateAssignmentAttachments(input.attachments);
+        const status = input.status ?? existing.status;
+        const becomingPublished =
+          status === "published" && existing.status !== "published";
         await updateAssignment(input.id, {
           title: input.title,
           instructions: input.instructions,
+          submissionType: input.submissionType ?? existing.submissionType,
+          status,
+          publishedAt:
+            status === "published"
+              ? existing.publishedAt ?? new Date()
+              : null,
+          notifyParent: input.notifyParent ?? existing.notifyParent,
+          targetMode: input.targetMode ?? "group",
+          targetStudentIds: targetIds,
           dueAt: parseDueAt(input.dueAt),
-          maxGrade: input.maxGrade,
+          maxGrade: input.maxGrade ?? existing.maxGrade,
         });
+        await saveAssignmentAttachments(input.id, attachments);
+        if (becomingPublished) await notifyAssignmentPublished(input.id);
         return { success: true };
       }),
     gradeSubmission: instructorProcedure
@@ -1628,24 +2194,46 @@ export const appRouter = router({
       .mutation(async ({ input, ctx }) => {
         const row = await getSubmissionWithAssignment(input.submissionId);
         if (!row) {
-          throw new TRPCError({ code: "NOT_FOUND", message: "That submission no longer exists" });
+          throw new TRPCError({ code: "NOT_FOUND", message: "هذا التسليم لم يعد موجودًا" });
         }
         const detail = await getGroupDetailForInstructor(ctx.instructor.id, row.assignment.groupId);
         if (!detail) {
           throw new TRPCError({ code: "FORBIDDEN", message: NOT_INSTRUCTOR_ERR_MSG });
         }
-        if (input.grade > row.assignment.maxGrade) {
+        const decision = input.decision ?? "graded";
+        const lineComments = input.lineComments ?? [];
+        const feedback = input.feedback?.trim() || null;
+        let grade: number | null = null;
+        if (decision === "graded") {
+          if (input.grade == null) {
+            throw new TRPCError({
+              code: "BAD_REQUEST",
+              message: "اكتب درجة رقمية قبل حفظ التصحيح",
+            });
+          }
+          if (input.grade > row.assignment.maxGrade) {
+            throw new TRPCError({
+              code: "BAD_REQUEST",
+              message: `الدرجة لا يمكن أن تتجاوز ${row.assignment.maxGrade}`,
+            });
+          }
+          grade = input.grade;
+        } else if (!feedback && lineComments.length === 0) {
           throw new TRPCError({
             code: "BAD_REQUEST",
-            message: `The grade cannot exceed ${row.assignment.maxGrade}`,
+            message: "اكتب تعليقًا للطالب عند الإعادة للتعديل",
           });
         }
         await gradeAssignmentSubmission({
           submissionId: input.submissionId,
-          grade: input.grade,
-          feedback: input.feedback,
+          grade,
+          feedback,
+          lineComments:
+            lineComments.length > 0 ? JSON.stringify(lineComments) : null,
+          decision,
           gradedBy: ctx.user?.id ?? null,
         });
+        await notifySubmissionReviewed(input.submissionId).catch(() => undefined);
         return { success: true };
       }),
     // The instructor's own analytics. A supplied group id goes through the same
@@ -1702,7 +2290,7 @@ export const appRouter = router({
         if (!result) {
           throw new TRPCError({
             code: "NOT_FOUND",
-            message: "That student no longer exists",
+            message: "هذا الطالب لم يعد موجودًا",
           });
         }
         return result;
@@ -1752,10 +2340,10 @@ export const appRouter = router({
           throw new TRPCError({ code: "FORBIDDEN", message: NOT_INSTRUCTOR_ERR_MSG });
         }
         const db = await getDb();
-        if (!db) throw new Error("Database unavailable");
+        if (!db) throw new Error("تعذّر الاتصال بقاعدة البيانات. جرّب مرة أخرى.");
         const rows = await db.select().from(groupSessions).where(eq(groupSessions.id, input.sessionId)).limit(1);
         const session = rows[0];
-        if (!session) throw new TRPCError({ code: "NOT_FOUND", message: "That session no longer exists" });
+        if (!session) throw new TRPCError({ code: "NOT_FOUND", message: "هذه الحصة لم تعد موجودة" });
         const inGroup = await isStudentInGroup(input.studentId, session.groupId);
         if (!inGroup) {
           throw new TRPCError({ code: "FORBIDDEN", message: NOT_INSTRUCTOR_ERR_MSG });

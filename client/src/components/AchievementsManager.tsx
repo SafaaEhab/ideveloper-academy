@@ -18,6 +18,7 @@ import { trpc, LIVE_REFETCH_INTERVAL } from "@/lib/trpc";
 import { checkImageFile, prepareImageForUpload } from "@/lib/imageUpload";
 import SafeImage from "@/components/SafeImage";
 import { validateImageSource } from "@shared/validation";
+import { publicErrorMessage } from "@/lib/publicErrorMessage";
 
 const IMAGE_VALIDATION_MESSAGE =
   "أدخل رابط HTTPS صالحاً أو مساراً يبدأ بـ /images/";
@@ -56,7 +57,6 @@ export default function AchievementsManager() {
   const canSave =
     form.description.trim().length > 0 && imageValidation.ok;
   const saving = create.isPending || update.isPending;
-  const missingKeys = uploadReady.data?.missing ?? [];
   const canUpload = uploadReady.data?.upload ?? false;
 
   async function pickImage(file: File | undefined) {
@@ -69,7 +69,12 @@ export default function AchievementsManager() {
       setForm(current => ({ ...current, imageUrl: url }));
       toast.success("تم رفع الصورة");
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "تعذر رفع الصورة.");
+      toast.error(
+        publicErrorMessage(
+          error instanceof Error ? error.message : null,
+          "تعذر رفع الصورة.",
+        ),
+      );
     }
   }
 
@@ -143,9 +148,7 @@ export default function AchievementsManager() {
               </div>
               {!canUpload && (
                 <p className="rounded-xl bg-muted/60 px-3 py-2 text-xs leading-5 text-muted-foreground">
-                  الرفع متوقف حتى يتوفر على السيرفر:{" "}
-                  <b>{missingKeys.length > 0 ? missingKeys.join(", ") : "مفاتيح Cloudinary"}</b>. يمكنك لصق
-                  رابط صورة بالأسفل.
+                  الرفع إلى Cloudinary غير مهيأ بعد على السيرفر. يمكنك لصق رابط صورة بالأسفل.
                 </p>
               )}
               <Input

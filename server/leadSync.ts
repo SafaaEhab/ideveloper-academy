@@ -9,6 +9,7 @@ import {
   type Lead,
 } from "../drizzle/schema";
 import { getDb } from "./db";
+import { sanitizeLeadActivityNote } from "../shared/leads";
 import {
   GoogleSheetsNotConfiguredError,
   googleSheetsStatus,
@@ -63,7 +64,7 @@ export function backoffDelayMs(attempt: number): number {
 
 function errorMessage(error: unknown): string {
   if (error instanceof GoogleSheetsNotConfiguredError) {
-    return `Google Sheets غير مهيأ — ${error.missing.join(", ")}`;
+    return "Google Sheets غير مهيأ بعد.";
   }
   if (error instanceof Error) return error.message;
   return String(error);
@@ -105,7 +106,7 @@ async function recordSyncActivity(
   await db.insert(leadActivities).values({
     leadId,
     type,
-    note: truncate(note, 2000),
+    note: truncate(sanitizeLeadActivityNote(note, type) ?? "", 2000),
     createdAt: now,
   });
 }
@@ -237,7 +238,7 @@ async function runClaimedJob(
       await recordSyncActivity(
         lead.id,
         "sheet_sync_failed",
-        `لم يتم النسخ إلى Google Sheets. السبب: ${message}`,
+        `لم تُنسخ إلى Google Sheets. السبب: ${message}`,
         now
       );
     }

@@ -3,6 +3,10 @@ import { COURSES } from "./academyContent";
 import { allPythonLessons, curriculumPhases as pythonPhases } from "./pythonCurriculum";
 import { allScratchLessons, curriculumPhases as scratchPhases } from "./scratchCurriculum";
 import { allWebLessons, curriculumPhases as webPhases } from "./webCurriculum";
+import {
+  allGrade10Lessons,
+  curriculumPhases as grade10Phases,
+} from "./grade10Curriculum";
 
 /**
  * The landing page writes the session and month counts out by hand so that the
@@ -25,9 +29,17 @@ const CURRICULA: Record<string, Curriculum> = {
 /** Robotics has no curriculum module — it is run as three live tracks. */
 const ROBOTICS = { sessions: null, months: 5, tracks: 3 };
 
+const GRADE10_TITLE = "أولى بكالوريا — البرمجة والذكاء الاصطناعي";
+
 describe("landing page course catalogue", () => {
-  it("lists exactly the four courses the academy runs", () => {
-    expect(COURSES.map(course => course.title)).toEqual(["Scratch", "Robotics", "Web", "Python"]);
+  it("lists exactly the five courses the academy runs", () => {
+    expect(COURSES.map(course => course.title)).toEqual([
+      "Scratch",
+      "Robotics",
+      "Web",
+      "Python",
+      GRADE10_TITLE,
+    ]);
   });
 
   it("gives every course a description, an icon and two factual badges", () => {
@@ -42,6 +54,12 @@ describe("landing page course catalogue", () => {
   it("keeps course titles unique", () => {
     const titles = COURSES.map(course => course.title);
     expect(new Set(titles).size).toBe(titles.length);
+  });
+
+  it("keys the Baccalaureate card by its catalogue name, not its Arabic title", () => {
+    const course = COURSES.find(item => item.title === GRADE10_TITLE)!;
+    expect(course.name).toBe("Grade10");
+    expect(course.slug).toBe("grade10");
   });
 
   describe.each(["Scratch", "Python", "Web"])("%s", title => {
@@ -67,6 +85,20 @@ describe("landing page course catalogue", () => {
 
     it("advertises the three live tracks over five months", () => {
       expect(course.facts).toEqual([`${ROBOTICS.tracks} تراك`, `${ROBOTICS.months} شهور`]);
+    });
+  });
+
+  describe("Grade10", () => {
+    const course = COURSES.find(item => item.title === GRADE10_TITLE)!;
+    const months = new Set(allGrade10Lessons.map(lesson => lesson.month)).size;
+
+    it("shows the real session count", () => {
+      expect(course.facts).toContain(`${allGrade10Lessons.length} جلسة`);
+    });
+
+    it("shows the real unit count, one phase per month", () => {
+      expect(course.facts).toContain(`${grade10Phases.length} مراحل`);
+      expect(grade10Phases).toHaveLength(months);
     });
   });
 });

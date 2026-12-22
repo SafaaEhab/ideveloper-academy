@@ -217,8 +217,6 @@ try {
     ["schedule", "الجدول"],
     ["courses", "الكورسات"],
     ["leads", "العملاء المحتملون"],
-    ["messaging", "المراسلة"],
-    ["accounts", "الحسابات"],
     ["achievements", "الإنجازات"],
     ["announcements", "الإعلان"],
     ["backup", "النسخ الاحتياطي"],
@@ -584,18 +582,15 @@ try {
   const leadsText = await page.locator("body").innerText();
   check(
     "Google Sheets local warning is visible instead of a false success",
-    /Google Sheets/.test(leadsText) && /غير مهيأ|لم يتم النسخ/.test(leadsText),
+    /Google Sheets/.test(leadsText) && /غير مهيأ|لم تُنسخ|لم يتم النسخ/.test(leadsText),
   );
-  await goto(page, "messaging");
-  const messagingText = await page.locator("body").innerText();
   check(
-    "WhatsApp live state is visibly unconfigured",
-    /WhatsApp/.test(messagingText) && /غير مهيأ|مفقود|missing/i.test(messagingText),
+    "Google Sheets warning hides server environment variable names",
+    !/GOOGLE_[A-Z_]+/.test(leadsText),
   );
-  await goto(page, "accounts");
   check(
-    "Accounts dashboard opens",
-    await page.getByText("الاشتراكات والمدفوعات", { exact: false }).first().isVisible(),
+    "Removed messaging and accounts tabs are absent from the admin navigation",
+    !/المراسلة/.test(leadsText) && !/الحسابات والمدفوعات/.test(leadsText),
   );
 
   fs.writeFileSync(

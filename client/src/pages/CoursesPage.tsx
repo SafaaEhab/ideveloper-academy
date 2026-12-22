@@ -55,7 +55,14 @@ export default function CoursesPage() {
         <div className="mx-auto max-w-7xl px-5 lg:px-8">
           <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
             {COURSES.map((course, index) => {
-              const status = statusByCourse.get(course.title as "Scratch" | "Robotics" | "Web" | "Python");
+              const status = statusByCourse.get(
+                (course.name ?? course.title) as
+                  | "Scratch"
+                  | "Robotics"
+                  | "Web"
+                  | "Python"
+                  | "Grade10"
+              );
               return (
               <Reveal key={course.slug} delay={(index % 4) * 80}>
                 <article
@@ -76,16 +83,16 @@ export default function CoursesPage() {
 
                   <div className="flex flex-1 flex-col p-5">
                     <div className="flex items-center justify-between gap-2">
-                      <h2 className="text-lg font-bold" dir="ltr">
+                      <h2 className="text-lg font-bold" dir={course.name ? "rtl" : "ltr"}>
                         {course.title}
                       </h2>
                       {status && !availabilityUnavailable ? (
-                        <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary">
+                        <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary">
                           {status === "live" ? "متاح" : status === "waiting_list" ? "قائمة انتظار" : "قريبًا"}
                         </span>
                       ) : null}
                     </div>
-                    <div className="mt-3 flex flex-wrap gap-2 text-[11px] font-semibold text-primary">
+                    <div className="mt-3 flex flex-wrap gap-2 text-xs font-semibold text-primary">
                       {course.facts.map(fact => (
                         <span key={fact} className="rounded-full bg-primary/10 px-2.5 py-1">
                           {fact}
@@ -94,14 +101,15 @@ export default function CoursesPage() {
                     </div>
                     <p className="mt-4 flex-1 text-sm leading-7 text-muted-foreground">{course.description}</p>
                     {status === "live" || availabilityUnavailable ? (
-                      <a
-                        href={buildCourseEnquiryLink(course.title)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="mt-6 block"
-                      >
-                        <Button className="w-full rounded-full">احجز مكانك</Button>
-                      </a>
+                      <Button asChild className="mt-6 w-full rounded-full">
+                        <a
+                          href={buildCourseEnquiryLink(course.title)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          احجز مكانك
+                        </a>
+                      </Button>
                     ) : (
                       <Button
                         type="button"
@@ -125,12 +133,12 @@ export default function CoursesPage() {
               <p className="text-sm leading-8 text-muted-foreground md:text-base">
                 مش لاقي الكورس المناسب؟ ابعتلنا ومحتاجين نساعدك تختار المسار الصح لابنك.
               </p>
-              <Link href="/register">
-                <Button size="lg" className="rounded-full px-7 shadow-xl shadow-primary/20">
+              <Button asChild size="lg" className="rounded-full px-7 shadow-xl shadow-primary/20">
+                <Link href="/register">
                   سجل الآن
                   <ArrowUpLeft className="ms-2 h-5 w-5" />
-                </Button>
-              </Link>
+                </Link>
+              </Button>
             </div>
           </Reveal>
         </div>

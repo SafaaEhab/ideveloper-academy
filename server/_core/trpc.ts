@@ -5,9 +5,36 @@ import { ZodError } from "zod";
 import type { TrpcContext } from "./context";
 import { getInstructorByUserId, getStudentById, isOwnerEmail, type Instructor } from "../db";
 import { resolveLeadActor, type LeadActor } from "../leads";
-import { resolvePhase2Actor, type Phase2Actor } from "../permissions";
 import { readStudentSessionFromRequest } from "./studentSession";
 import { ENV } from "./env";
+
+const ARABIC_RE = /[\u0600-\u06FF]/;
+
+function arabicZodIssueMessage(issue: ZodError["issues"][number]): string {
+  if (issue.message && ARABIC_RE.test(issue.message)) return issue.message;
+  switch (issue.code) {
+    case "invalid_type":
+      return issue.input === undefined || issue.input === null
+        ? "هذا الحقل مطلوب"
+        : "قيمة غير صحيحة";
+    case "too_small":
+      return "origin" in issue && issue.origin === "string"
+        ? "القيمة أقصر من المسموح"
+        : "القيمة أقل من الحد المسموح";
+    case "too_big":
+      return "القيمة أكبر من الحد المسموح";
+    case "invalid_format":
+      return issue.format === "email"
+        ? "اكتب بريدًا إلكترونيًا صحيحًا"
+        : "التنسيق غير صحيح";
+    case "invalid_value":
+      return "اختر قيمة صحيحة من القائمة";
+    case "unrecognized_keys":
+      return "توجد حقول غير معروفة";
+    default:
+      return "قيمة غير صحيحة";
+  }
+}
 
 const t = initTRPC.context<TrpcContext>().create({
   transformer: superjson,
@@ -15,11 +42,13 @@ const t = initTRPC.context<TrpcContext>().create({
    * Zod's message is a JSON array of issues. Forms should show the human
    * sentence, so the first issue's message is promoted to `message` while the
    * original structured error remains available to clients that want it.
+   * Validation messages must always reach the user in Arabic, so default
+   * English Zod wording is replaced with a clear Arabic sentence.
    */
   errorFormatter({ shape, error }) {
     if (error.cause instanceof ZodError) {
       const first = error.cause.issues[0];
-      if (first?.message) return { ...shape, message: first.message };
+      if (first) return { ...shape, message: arabicZodIssueMessage(first) };
     }
     // tRPC also stringifies some Zod issues into the message before this hook
     // sees a cause; recover the first human sentence in that shape too.
@@ -30,9 +59,18 @@ const t = initTRPC.context<TrpcContext>().create({
         if (Array.isArray(parsed)) {
           const first = parsed.find(
             item => item && typeof item === "object" && "message" in item,
-          ) as { message?: unknown } | undefined;
+          ) as { message?: unknown; code?: unknown } | undefined;
           if (typeof first?.message === "string") {
-            return { ...shape, message: first.message };
+            if (ARABIC_RE.test(first.message)) {
+              return { ...shape, message: first.message };
+            }
+            return {
+              ...shape,
+              message: arabicZodIssueMessage({
+                code: typeof first.code === "string" ? first.code : "custom",
+                message: first.message,
+              } as ZodError["issues"][number]),
+            };
           }
         }
       } catch {
@@ -87,52 +125,6 @@ export const leadAccessProcedure = t.procedure.use(
     });
   }),
 );
-
-type Phase2Permission =
-  | "messaging"
-  | "payments"
-  | "subscriptions"
-  | "reports"
-  | "expenses"
-  | "financeSettings";
-
-/**
- * Phase 2 gates. The permission is re-read from the database on every request,
- * so revoking a reception permission closes access on the next call — even if
- * the user still has an open tab with the old buttons.
- *
- * Salary visibility is deliberately separate from expense management and is
- * checked again in the finance service when a salary row is read or written.
- */
-export function phase2Procedure(permission: Phase2Permission) {
-  return t.procedure.use(
-    t.middleware(async opts => {
-      const { ctx, next } = opts;
-      if (!ctx.user) {
-        throw new TRPCError({ code: "UNAUTHORIZED", message: UNAUTHED_ERR_MSG });
-      }
-      const actor = await resolvePhase2Actor(ctx.user);
-      if (!actor[permission]) {
-        throw new TRPCError({
-          code: "FORBIDDEN",
-          message: "لا تملك صلاحية الوصول إلى هذا القسم المالي أو قسم الرسائل",
-        });
-      }
-      return next({
-        ctx: { ...ctx, user: ctx.user, phase2Actor: actor } as typeof ctx & {
-          phase2Actor: Phase2Actor;
-        },
-      });
-    }),
-  );
-}
-
-export const messagingProcedure = phase2Procedure("messaging");
-export const paymentsProcedure = phase2Procedure("payments");
-export const subscriptionsProcedure = phase2Procedure("subscriptions");
-export const reportsProcedure = phase2Procedure("reports");
-export const expensesProcedure = phase2Procedure("expenses");
-export const financeSettingsProcedure = phase2Procedure("financeSettings");
 
 /**
  * The owner is the single account pinned in the environment — `OWNER_EMAIL`, or
@@ -225,14 +217,14 @@ export const studentProcedure = t.procedure.use(
     if (!studentId) {
       throw new TRPCError({
         code: "UNAUTHORIZED",
-        message: "Student session expired. Enter your access code again.",
+        message: "انتهت جلسة الطالب. أدخل كود الدخول مرة أخرى.",
       });
     }
     const student = await getStudentById(studentId, { activeOnly: true });
     if (!student) {
       throw new TRPCError({
         code: "UNAUTHORIZED",
-        message: "Student session expired. Enter your access code again.",
+        message: "انتهت جلسة الطالب. أدخل كود الدخول مرة أخرى.",
       });
     }
     return next({

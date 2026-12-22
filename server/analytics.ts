@@ -1,5 +1,10 @@
-import { and, asc, eq, gte, inArray, lte, type SQL } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNull, lte, type SQL } from "drizzle-orm";
+
 import { getDb, getStudentById, getStudentProgress, listSessionExceptions, getAssignmentStatsByStudent, getStudentQuizAttempts } from "./db";
+import {
+  syncCurriculumHomeworkForGroup,
+  syncCurriculumHomeworkForGroups,
+} from "./assignments";
 import {
   curriculumLessons,
   groupSessions,
@@ -133,7 +138,7 @@ async function loadRoster(options: {
 }): Promise<RosterStudent[]> {
   const db = await getDb();
   if (!db) return [];
-  const conditions: SQL[] = [];
+  const conditions: SQL[] = [isNull(students.archivedAt)];
   if (options.activeOnly) conditions.push(eq(students.status, "active"));
   if (options.studentId != null) conditions.push(eq(students.id, options.studentId));
   if (options.groupId != null) {
@@ -458,15 +463,48 @@ function buildStudentRows(
  * the numerator is a stored submission. No automatic penalty is invented for
  * late work — the submission still counts, and `late` is shown to the teacher.
  */
+type AssignmentStatsBucket = {
+  total: number;
+  submitted: number;
+  graded: number;
+  gradeSum: number;
+};
+
 async function attachAssignmentTotals(
   rows: PerformanceStudentRow[],
-): Promise<void> {
-  if (rows.length === 0) return;
+): Promise<Map<number, AssignmentStatsBucket>> {
   const stats = await getAssignmentStatsByStudent(rows.map(row => row.studentId));
   for (const row of rows) {
-    const bucket = stats.get(row.studentId) ?? { total: 0, submitted: 0, graded: 0 };
+    const bucket = stats.get(row.studentId) ?? {
+      total: 0,
+      submitted: 0,
+      graded: 0,
+      gradeSum: 0,
+    };
     mergeAssignmentTotals(row.summary, bucket);
   }
+  return stats;
+}
+
+function aggregateAssignmentStats(
+  stats: Map<number, AssignmentStatsBucket>,
+  studentIds: number[],
+): AssignmentStatsBucket {
+  const total: AssignmentStatsBucket = {
+    total: 0,
+    submitted: 0,
+    graded: 0,
+    gradeSum: 0,
+  };
+  for (const studentId of studentIds) {
+    const bucket = stats.get(studentId);
+    if (!bucket) continue;
+    total.total += bucket.total;
+    total.submitted += bucket.submitted;
+    total.graded += bucket.graded;
+    total.gradeSum += bucket.gradeSum;
+  }
+  return total;
 }
 
 function buildOverview(
@@ -813,11 +851,23 @@ export async function getAdminAnalytics(input: {
   });
   const byStudent = groupByStudent(evaluations);
 
+  await syncCurriculumHomeworkForGroups(
+    roster
+      .map(student => student.groupId)
+      .filter((id): id is number => id != null),
+  );
   const studentRows = analyticsSort(
     buildStudentRows(roster, byStudent, range.from, dueByGroup),
   );
-  await attachAssignmentTotals(studentRows);
+  const assignmentStats = await attachAssignmentTotals(studentRows);
   const overview = buildOverview(roster, evaluations, byStudent);
+  mergeAssignmentTotals(
+    overview.summary,
+    aggregateAssignmentStats(
+      assignmentStats,
+      roster.map(student => student.id),
+    ),
+  );
   const timeline = buildPerformanceTimeline(evaluations);
 
   const visibleGroups = groupsList.filter(group => {
@@ -850,6 +900,17 @@ export async function getAdminAnalytics(input: {
     }
     return left.name.localeCompare(right.name, "ar");
   });
+  for (const group of groupRows) {
+    mergeAssignmentTotals(
+      group.summary,
+      aggregateAssignmentStats(
+        assignmentStats,
+        roster
+          .filter(student => student.groupId === group.groupId)
+          .map(student => student.id),
+      ),
+    );
+  }
 
   let instructorRows = buildInstructorRows(
     instructorsList,
@@ -875,6 +936,17 @@ export async function getAdminAnalytics(input: {
   const courseRows = buildCourseRows(roster, evaluations).filter(
     row => !input.course || row.course === input.course,
   );
+  for (const course of courseRows) {
+    mergeAssignmentTotals(
+      course.summary,
+      aggregateAssignmentStats(
+        assignmentStats,
+        roster
+          .filter(student => student.courses.includes(course.course))
+          .map(student => student.id),
+      ),
+    );
+  }
 
   const pageSize = Math.min(Math.max(input.pageSize, 1), 100);
   const page = Math.max(input.page, 1);
@@ -988,10 +1060,41 @@ export async function getInstructorAnalytics(
       };
     });
 
+  await syncCurriculumHomeworkForGroups(selectedGroupIds);
   const studentRows = analyticsSort(
     buildStudentRows(roster, byStudent, range.from, dueByGroup),
   );
-  await attachAssignmentTotals(studentRows);
+  const assignmentStats = await attachAssignmentTotals(studentRows);
+  const overview = buildOverview(roster, evaluations, byStudent);
+  mergeAssignmentTotals(
+    overview.summary,
+    aggregateAssignmentStats(
+      assignmentStats,
+      roster.map(student => student.id),
+    ),
+  );
+  const groupRows = buildGroupRows(
+    groupsList.filter(group => selectedGroupIds.includes(group.id)),
+    scopedSessions,
+    roster,
+    evaluations,
+  ).sort((left, right) => {
+    if (left.summary.evaluations !== right.summary.evaluations) {
+      return right.summary.evaluations - left.summary.evaluations;
+    }
+    return left.name.localeCompare(right.name, "ar");
+  });
+  for (const group of groupRows) {
+    mergeAssignmentTotals(
+      group.summary,
+      aggregateAssignmentStats(
+        assignmentStats,
+        roster
+          .filter(student => student.groupId === group.groupId)
+          .map(student => student.id),
+      ),
+    );
+  }
 
   return {
     range,
@@ -999,19 +1102,9 @@ export async function getInstructorAnalytics(
       groups: groupsForFilters,
       courses: distinctCourses(allRoster),
     },
-    overview: buildOverview(roster, evaluations, byStudent),
+    overview,
     timeline: buildPerformanceTimeline(evaluations),
-    groups: buildGroupRows(
-      groupsList.filter(group => selectedGroupIds.includes(group.id)),
-      scopedSessions,
-      roster,
-      evaluations,
-    ).sort((left, right) => {
-      if (left.summary.evaluations !== right.summary.evaluations) {
-        return right.summary.evaluations - left.summary.evaluations;
-      }
-      return left.name.localeCompare(right.name, "ar");
-    }),
+    groups: groupRows,
     students: studentRows,
     recentEvaluations: [...evaluations]
       .reverse()
@@ -1032,6 +1125,10 @@ export async function getStudentPerformance(
   const joinedAt = localDateKey(profile.createdAt);
   const effectiveFrom = joinedAt > options.from ? joinedAt : options.from;
 
+  const syncGroupId = options.groupId ?? profile.groupId ?? null;
+  if (syncGroupId != null) {
+    await syncCurriculumHomeworkForGroup(syncGroupId).catch(() => undefined);
+  }
   const evaluations = await loadEvaluations({
     from: options.from,
     to: options.to,
@@ -1060,7 +1157,12 @@ export async function getStudentPerformance(
   summary.joinedAt = joinedAt;
   const assignmentStats = (
     await getAssignmentStatsByStudent([options.studentId])
-  ).get(options.studentId) ?? { total: 0, submitted: 0, graded: 0 };
+  ).get(options.studentId) ?? {
+    total: 0,
+    submitted: 0,
+    graded: 0,
+    gradeSum: 0,
+  };
   mergeAssignmentTotals(summary, assignmentStats);
 
   const trend = buildPerformanceTrend(scopedEvaluations);

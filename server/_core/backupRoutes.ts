@@ -41,18 +41,25 @@ async function sendBackup(res: Response, file: { path: string; name: string; byt
 
 export function registerBackupRoutes(app: Express): void {
   app.get("/api/admin/backups", adminOnly, async (_req, res) => {
-    const [backups, latest, sheet] = await Promise.all([
+    const [backups, latest, sheetStatus] = await Promise.all([
       listExcelBackups(),
       latestExcelBackup(),
       googleBackupSheetStatusVerified(),
     ]);
+    // Never expose server environment variable names or raw config errors.
+    const { missing: _missing, lastError, ...sheet } = sheetStatus;
+    const safeLastError = lastError && !/\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b/.test(lastError)
+      ? lastError
+      : lastError
+        ? "Google Sheets غير مهيأ بعد."
+        : null;
     res.setHeader("Cache-Control", "no-store");
     res.json({
       backups,
       latest: latest
         ? { name: latest.name, bytes: latest.bytes, createdAt: latest.createdAt }
         : null,
-      sheet,
+      sheet: { ...sheet, lastError: safeLastError },
     });
   });
 
@@ -68,7 +75,7 @@ export function registerBackupRoutes(app: Express): void {
   app.post("/api/admin/backups/run", adminOnly, async (_req, res) => {
     const backup = await runExcelBackup("manual (admin panel)");
     if (!backup) {
-      res.status(500).json({ error: "Backup could not be created. Check that DATABASE_URL is set." });
+      res.status(500).json({ error: "Backup could not be created. Please try again." });
       return;
     }
     res.json({ backup });

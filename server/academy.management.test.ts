@@ -17,6 +17,7 @@ vi.mock("./db", () => ({
   getStudentByCode: vi.fn(async (code: string) => code === "IDA-TEST123" ? ({ id: 7, name: "Lina", accessCode: code, status: "active", group: null, courses: ["Python"] }) : null),
   getDb: vi.fn(async () => fakeDb),
   listStudents: vi.fn(async () => []),
+  listArchivedStudents: vi.fn(async () => []),
   listGroups: vi.fn(async () => []),
   createAccessCode: vi.fn(async () => "IDA-TEST123"),
   insertStudentWithCourses: vi.fn(async () => 42),
@@ -60,6 +61,14 @@ describe("academy management procedures", () => {
     expect(fakeDb.insert).toHaveBeenCalled();
     expect(fakeDb.update).toHaveBeenCalled();
     expect(fakeDb.delete).toHaveBeenCalled();
+  });
+
+  it("archives and restores a student without hard-deleting the profile", async () => {
+    const caller = appRouter.createCaller(adminContext);
+    await expect(caller.admin.deleteStudent({ id: 42 })).resolves.toEqual({ success: true });
+    expect(fakeDb.update).toHaveBeenCalled();
+    await expect(caller.admin.restoreStudent({ id: 42 })).resolves.toEqual({ success: true });
+    await expect(caller.admin.archivedStudents()).resolves.toEqual([]);
   });
 
   it("validates the WhatsApp group link on create and update", async () => {

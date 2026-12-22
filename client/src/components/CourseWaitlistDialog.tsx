@@ -60,7 +60,7 @@ export default function CourseWaitlistDialog({ open, onOpenChange, course }: Pro
     setError(null);
     try {
       await join.mutateAsync({
-        course: course as "Scratch" | "Robotics" | "Web" | "Python",
+        course: course as "Scratch" | "Robotics" | "Web" | "Python" | "Grade10",
         name: name.trim(),
         phone: phoneResult.value,
         email: email.trim(),

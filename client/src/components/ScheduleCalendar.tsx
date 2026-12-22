@@ -11,7 +11,7 @@
  * this week, or every week? That choice stays in `pendingMove` until the admin
  * picks it in the scope dialog.
  */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import {
   Calendar as CalendarIcon,
   CalendarClock,
@@ -756,9 +756,15 @@ export default function ScheduleCalendar() {
               </span>
             ))}
             {clashCount > 0 && (
-              <span className="ms-auto flex items-center gap-1.5 text-sm text-amber-600 dark:text-amber-400">
-                <TriangleAlert className="h-4 w-4" />
-                {clashCount} تعارض
+              <span
+                className="ms-auto flex flex-wrap items-center gap-1.5 text-sm text-amber-600 dark:text-amber-400"
+                title="التعارض يعني وجود حصتين متداخلتين في نفس الوقت داخل نفس القاعة؛ حتى لو اختلف المدرّب لا يمكن تشغيل المجموعتين في مكان واحد."
+              >
+                <TriangleAlert className="h-4 w-4 shrink-0" />
+                <span>{clashCount} تعارض</span>
+                <span className="text-[11px] font-normal text-muted-foreground">
+                  (تداخل في نفس الوقت/القاعة)
+                </span>
               </span>
             )}
           </div>
@@ -1643,6 +1649,20 @@ function SessionDialog({
           )}
         </div>
 
+        {state.sessionId &&
+        (state.occurrence?.groupId ??
+          fullGroups.find(group => group.name === form.groupName.trim())?.id) ? (
+          <SessionAssignmentPanel
+            groupId={
+              (state.occurrence?.groupId ??
+                fullGroups.find(group => group.name === form.groupName.trim())
+                  ?.id) as number
+            }
+            sessionId={state.sessionId}
+            sessionLabel={`${DAY_LABELS_AR[form.dayOfWeek]} · ${formatTimeRangeAr(form.startTime, form.endTime)}`}
+          />
+        ) : null}
+
         <DialogFooter className="gap-2 sm:justify-between">
           <div className="flex gap-1">
             {onSkipWeek && (
@@ -1673,6 +1693,375 @@ function SessionDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+// ── Quick assignment from a recorded session ───────────────────────────────
+
+function SessionAssignmentPanel({
+  groupId,
+  sessionId,
+  sessionLabel,
+}: {
+  groupId: number;
+  sessionId: number;
+  sessionLabel: string;
+}) {
+  const utils = trpc.useUtils();
+  const [open, setOpen] = useState(false);
+  const [title, setTitle] = useState("");
+  const [instructions, setInstructions] = useState("");
+  const [submissionType, setSubmissionType] = useState<
+    "python_code" | "text" | "file"
+  >("python_code");
+  const [course, setCourse] = useState("Python");
+  const [dueAt, setDueAt] = useState("");
+  const [maxGrade, setMaxGrade] = useState("10");
+  const [targetMode, setTargetMode] = useState<"group" | "students">("group");
+  const [targetIds, setTargetIds] = useState<number[]>([]);
+  const [notifyParent, setNotifyParent] = useState(false);
+  const [attachments, setAttachments] = useState<
+    { kind: "image" | "file"; name: string; mimeType: string; dataBase64: string }[]
+  >([]);
+  const [fileError, setFileError] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const studentsQuery = trpc.admin.students.useQuery(undefined, {
+    enabled: open,
+    retry: false,
+  });
+  const groupStudents = useMemo(
+    () =>
+      ((studentsQuery.data ?? []) as Array<{
+        id: number;
+        name: string;
+        groupId: number | null;
+        courses?: string[];
+      }>).filter(student => student.groupId === groupId),
+    [studentsQuery.data, groupId],
+  );
+  const courseOptions = useMemo(() => {
+    const set = new Set<string>();
+    for (const student of groupStudents) {
+      for (const item of student.courses ?? []) set.add(item);
+    }
+    return set.size ? Array.from(set) : ["Scratch", "Robotics", "Web", "Python", "Grade10"];
+  }, [groupStudents]);
+  const create = trpc.admin.createAssignment.useMutation({
+    onSuccess: () => {
+      toast.success("تم إنشاء الواجب وربطه بالحصة");
+      setOpen(false);
+      setTitle("");
+      setInstructions("");
+      setDueAt("");
+      setMaxGrade("10");
+      setTargetIds([]);
+      setAttachments([]);
+      setFileError(null);
+      utils.admin.assignments?.invalidate?.();
+    },
+    onError: error => toast.error(error.message),
+  });
+
+  const pickFiles = async (event: ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(event.target.files ?? []);
+    event.target.value = "";
+    if (!files.length) return;
+    const next: typeof attachments = [];
+    for (const chosen of files) {
+      if (chosen.size > 10 * 1024 * 1024) {
+        setFileError("حجم الملف أكبر من 10MB.");
+        return;
+      }
+      if (!/\.(pdf|png|jpe?g|webp|gif|txt|py|js|mjs|cjs|ts|tsx|jsx|html?|css|json|xml|md|java|cpp|cc|c|h|hpp|cs|sql|sh|ya?ml)$/i.test(chosen.name)) {
+        setFileError("نوع الملف غير مسموح. المسموح: صور، PDF، أو ملفات كود.");
+        return;
+      }
+      const dataBase64 = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const result = String(reader.result ?? "");
+          const comma = result.indexOf(",");
+          resolve(comma >= 0 ? result.slice(comma + 1) : result);
+        };
+        reader.onerror = () => reject(new Error("تعذر قراءة الملف."));
+        reader.readAsDataURL(chosen);
+      }).catch(error => {
+        setFileError(error instanceof Error ? error.message : "تعذر قراءة الملف.");
+        return null;
+      });
+      if (!dataBase64) return;
+      const lower = chosen.name.toLowerCase();
+      const mimeType =
+        chosen.type ||
+        (lower.endsWith(".png")
+          ? "image/png"
+          : lower.endsWith(".jpg") || lower.endsWith(".jpeg")
+            ? "image/jpeg"
+            : lower.endsWith(".webp")
+              ? "image/webp"
+              : lower.endsWith(".gif")
+                ? "image/gif"
+                : lower.endsWith(".pdf")
+                  ? "application/pdf"
+                  : lower.endsWith(".py")
+                    ? "text/x-python"
+                    : lower.endsWith(".html") || lower.endsWith(".htm")
+                      ? "text/html"
+                      : lower.endsWith(".css")
+                        ? "text/css"
+                        : lower.endsWith(".js") || lower.endsWith(".mjs") || lower.endsWith(".cjs")
+                          ? "text/javascript"
+                          : lower.endsWith(".json")
+                            ? "application/json"
+                            : "text/plain");
+      next.push({
+        kind: mimeType.startsWith("image/") ? "image" : "file",
+        name: chosen.name,
+        mimeType,
+        dataBase64,
+      });
+    }
+    setAttachments(current => [...current, ...next]);
+    setFileError(null);
+  };
+
+  const submit = () => {
+    if (title.trim().length < 2) {
+      toast.error("اكتب عنوان الواجب");
+      return;
+    }
+    if (instructions.trim().length < 1) {
+      toast.error("اكتب تعليمات الواجب");
+      return;
+    }
+    const parsedMax = Number(maxGrade);
+    if (!Number.isInteger(parsedMax) || parsedMax < 1) {
+      toast.error("اكتب درجة عظمى صحيحة");
+      return;
+    }
+    if (targetMode === "students" && targetIds.length === 0) {
+      toast.error("اختر طالبًا واحدًا على الأقل");
+      return;
+    }
+    create.mutate({
+      groupId,
+      course: course as "Scratch" | "Robotics" | "Web" | "Python" | "Grade10",
+      sessionId,
+      title: title.trim(),
+      instructions: instructions.trim(),
+      submissionType,
+      status: "published",
+      notifyParent,
+      targetMode,
+      targetStudentIds: targetMode === "students" ? targetIds : undefined,
+      attachments,
+      dueAt,
+      maxGrade: parsedMax,
+    });
+  };
+
+  return (
+    <div className="mt-4 rounded-2xl border border-primary/20 bg-primary/5 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <div className="text-sm font-semibold">واجب الحصة</div>
+          <div className="text-[11px] text-muted-foreground">{sessionLabel}</div>
+        </div>
+        <Button
+          type="button"
+          size="sm"
+          variant={open ? "ghost" : "outline"}
+          className="gap-1"
+          onClick={() => setOpen(value => !value)}
+        >
+          <Plus className="h-3.5 w-3.5" />
+          واجب جديد
+        </Button>
+      </div>
+      {open ? (
+        <div className="mt-3 space-y-3">
+          <div>
+            <Label className="mb-1 block text-xs" htmlFor="session-assignment-title">
+              العنوان *
+            </Label>
+            <Input
+              id="session-assignment-title"
+              value={title}
+              onChange={event => setTitle(event.target.value)}
+            />
+          </div>
+          <div>
+            <Label className="mb-1 block text-xs" htmlFor="session-assignment-instructions">
+              التعليمات *
+            </Label>
+            <Textarea
+              id="session-assignment-instructions"
+              value={instructions}
+              onChange={event => setInstructions(event.target.value)}
+              rows={3}
+            />
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <Label className="mb-1 block text-xs">نوع التسليم</Label>
+              <Select
+                value={submissionType}
+                onValueChange={value =>
+                  setSubmissionType(value as "python_code" | "text" | "file")
+                }
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="python_code">كود بايثون</SelectItem>
+                  <SelectItem value="text">نص</SelectItem>
+                  <SelectItem value="file">رفع ملف أو صورة</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div>
+              <Label className="mb-1 block text-xs">الكورس</Label>
+              <Select value={course} onValueChange={setCourse}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {courseOptions.map(item => (
+                    <SelectItem key={item} value={item}>
+                      {item}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div>
+              <Label className="mb-1 block text-xs" htmlFor="session-assignment-due">
+                موعد التسليم (اختياري)
+              </Label>
+              <Input
+                id="session-assignment-due"
+                type="datetime-local"
+                value={dueAt}
+                onChange={event => setDueAt(event.target.value)}
+              />
+            </div>
+            <div>
+              <Label className="mb-1 block text-xs" htmlFor="session-assignment-max">
+                الدرجة العظمى
+              </Label>
+              <Input
+                id="session-assignment-max"
+                type="number"
+                min={1}
+                value={maxGrade}
+                onChange={event => setMaxGrade(event.target.value)}
+              />
+            </div>
+          </div>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <div>
+              <Label className="mb-1 block text-xs">المستهدفون</Label>
+              <Select
+                value={targetMode}
+                onValueChange={value =>
+                  setTargetMode(value as "group" | "students")
+                }
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="group">المجموعة كاملة</SelectItem>
+                  <SelectItem value="students">طلاب محددون</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            {targetMode === "students" ? (
+              <div className="max-h-28 space-y-1 overflow-auto rounded-xl border border-border bg-background p-2 text-xs">
+                {groupStudents.map(student => (
+                  <label key={student.id} className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={targetIds.includes(student.id)}
+                      onChange={() =>
+                        setTargetIds(current =>
+                          current.includes(student.id)
+                            ? current.filter(id => id !== student.id)
+                            : [...current, student.id],
+                        )
+                      }
+                    />
+                    {student.name}
+                  </label>
+                ))}
+              </div>
+            ) : null}
+          </div>
+          <div>
+            <input
+              ref={fileRef}
+              type="file"
+              multiple
+              accept=".pdf,.png,.jpg,.jpeg,.webp,.gif,.txt,.py,.js,.mjs,.cjs,.ts,.tsx,.jsx,.html,.htm,.css,.json,.xml,.md,.java,.cpp,.cc,.c,.h,.hpp,.cs,.sql,.sh,.yml,.yaml"
+              className="hidden"
+              onChange={pickFiles}
+            />
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => fileRef.current?.click()}
+            >
+              إضافة صور / ملفات للتعليمات
+            </Button>
+            {attachments.length > 0 ? (
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {attachments.map((attachment, index) => (
+                  <span
+                    key={`${attachment.name}-${index}`}
+                    className="inline-flex items-center gap-1 rounded-full border border-border bg-background px-2 py-1 text-[11px]"
+                  >
+                    {attachment.name}
+                    <button
+                      type="button"
+                      className="text-destructive"
+                      onClick={() =>
+                        setAttachments(current =>
+                          current.filter((_, i) => i !== index),
+                        )
+                      }
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+              </div>
+            ) : null}
+            {fileError ? (
+              <p className="mt-1 text-xs text-destructive">{fileError}</p>
+            ) : null}
+          </div>
+          <label className="flex items-center gap-2 text-xs">
+            <input
+              type="checkbox"
+              checked={notifyParent}
+              onChange={event => setNotifyParent(event.target.checked)}
+            />
+            إرسال رسالة لولي الأمر
+          </label>
+          <Button
+            type="button"
+            size="sm"
+            className="rounded-xl"
+            disabled={create.isPending}
+            onClick={submit}
+          >
+            {create.isPending ? "جارٍ الحفظ…" : "نشر الواجب"}
+          </Button>
+        </div>
+      ) : null}
+    </div>
   );
 }
 

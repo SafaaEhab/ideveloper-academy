@@ -1,4 +1,4 @@
-import { Eye, ImageIcon, Lock } from "lucide-react";
+﻿import { Eye, ImageIcon, Lock } from "lucide-react";
 import WebCodeRunner from "@/components/WebCodeRunner";
 
 /**
@@ -61,9 +61,9 @@ export default function HomeworkBoard({
   return (
     <div className="space-y-4">
       <div className="overflow-hidden rounded-2xl border border-dashed border-border bg-card/40">
-        <div className="flex items-center gap-2 border-b border-dashed border-border/70 px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+        <div className="flex items-center gap-2 border-b border-dashed border-border/70 px-4 py-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
           <ImageIcon className="h-3.5 w-3.5" />
-          your result here
+          نتيجتك هنا
         </div>
 
         {picture ? (
@@ -84,9 +84,9 @@ export default function HomeworkBoard({
             <p className="max-w-sm text-sm leading-6 text-muted-foreground">
               {placeholder}
             </p>
-            <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/60">
+            <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground/60">
               <Lock className="h-3 w-3" />
-              empty on purpose
+              فارغ عمدًا
             </span>
           </div>
         )}
