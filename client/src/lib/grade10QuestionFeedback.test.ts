@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { allGrade10Questions } from "@/data/grade10Curriculum";
+import { allGrade10SchoolEnglishQuestions } from "@/data/grade10SchoolEnglishCurriculum";
 import {
   getGrade10QuestionExplanation,
   GRADE10_TRUE_FALSE_EXPLANATIONS,
@@ -53,5 +54,55 @@ describe("grade10QuestionFeedback", () => {
     const question = allGrade10Questions.find(item => item.order === 56)!;
     expect(question.kind).toBe("mcq");
     expect(getGrade10QuestionExplanation(question)).toBe(question.explanation);
+  });
+});
+
+describe("English grade10QuestionFeedback", () => {
+  it("gives every English true/false question a written English explanation", () => {
+    const trueFalse = allGrade10SchoolEnglishQuestions.filter(
+      question => question.kind === "truefalse",
+    );
+    expect(trueFalse).toHaveLength(49);
+    for (const question of trueFalse) {
+      const explanation = getGrade10QuestionExplanation(question, "en");
+      expect(explanation, question.id).not.toMatch(/^[✓✔✗✘]/u);
+      expect(explanation.trim().length, question.id).toBeGreaterThan(8);
+      expect(explanation, question.id).not.toMatch(/[\u0600-\u06FF]/);
+      expect(explanation, question.id).not.toMatch(/[\u0600-\u06FF]/);
+      expect(
+        getGrade10QuestionExplanation(question),
+        `${question.id} auto-detects English ids`,
+      ).toBe(explanation);
+    }
+  });
+
+  it("never falls back to Arabic for bare English verdicts and leaves English MCQs unchanged", () => {
+    expect(
+      getGrade10QuestionExplanation(
+        { id: "eng-test-tf", kind: "truefalse", explanation: "✓" },
+        "en",
+      ),
+    ).toBe("Correct — the statement agrees with the textbook.");
+    expect(
+      getGrade10QuestionExplanation(
+        { id: "eng-test-tf2", kind: "truefalse", explanation: "✗" },
+        "en",
+      ),
+    ).toBe("Incorrect — the statement contradicts the textbook.");
+    expect(
+      getGrade10QuestionExplanation(
+        { id: "eng-test-tf3", kind: "truefalse", explanation: "✗ — it blocks data" },
+        "en",
+      ),
+    ).toBe("it blocks data");
+
+    for (const question of allGrade10SchoolEnglishQuestions.filter(
+      item => item.kind === "mcq",
+    )) {
+      expect(getGrade10QuestionExplanation(question, "en"), question.id).toBe(
+        question.explanation,
+      );
+      expect(question.explanation, question.id).not.toMatch(/[\u0600-\u06FF]/);
+    }
   });
 });

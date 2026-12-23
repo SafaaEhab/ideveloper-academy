@@ -1,6 +1,8 @@
 import type { Grade10Question } from "@/data/grade10Questions";
 import { sanitizeGrade10DisplayText } from "@/lib/grade10Display";
 
+export type Grade10FeedbackLanguage = "ar" | "en";
+
 /**
  * The booklet's true/false answer key often records only a verdict mark
  * («✓», «✗», «✓ صحيحة»), unlike multiple-choice items whose explanation is a
@@ -58,12 +60,31 @@ export const GRADE10_TRUE_FALSE_EXPLANATIONS: Record<string, string> = {
 const TRUE_FALSE_VERDICT_PREFIX =
   /^[✓✔✗✘]\s*(?:صحيحة|خاطئة)?\s*[؛;:—–-]?\s*/u;
 
+const ENGLISH_TRUE_FALSE_VERDICT_PREFIX =
+  /^[✓✔✗✘]\s*(?:True|False)?\s*[؛;:—–-]?\s*/i;
+
+const ENGLISH_BARE_VERDICT = /^[✓✔✗✘]\s*(?:True|False)?\s*$/i;
+
 /** The explanation shown under a question's feedback, for both kinds. */
 export function getGrade10QuestionExplanation(
   question: Pick<Grade10Question, "id" | "kind" | "explanation">,
+  language: Grade10FeedbackLanguage = "ar",
 ): string {
+  const isEnglish = language === "en" || question.id.startsWith("eng-");
   if (question.kind !== "truefalse") {
     return sanitizeGrade10DisplayText(question.explanation);
+  }
+  if (isEnglish) {
+    const raw = sanitizeGrade10DisplayText(question.explanation ?? "");
+    if (ENGLISH_BARE_VERDICT.test(raw.trim())) {
+      const negative = /^[✗✘]|False/i.test(raw.trim());
+      return negative
+        ? "Incorrect — the statement contradicts the textbook."
+        : "Correct — the statement agrees with the textbook.";
+    }
+    const stripped = raw.replace(ENGLISH_TRUE_FALSE_VERDICT_PREFIX, "").trim();
+    if (stripped) return stripped;
+    return raw.trim() || "Review the lesson explanation.";
   }
   const stripped = question.explanation
     .replace(TRUE_FALSE_VERDICT_PREFIX, "")

@@ -1,12 +1,14 @@
-import { ArrowRight, BookOpen, GraduationCap, RefreshCw } from "lucide-react";
+import { ArrowRight, BookOpen, GraduationCap, Languages, RefreshCw } from "lucide-react";
 import { Progress } from "@/components/ui/progress";
 
-export type Grade10Track = "school" | "platform";
+export type Grade10Track = "school" | "platform" | "english";
 
 export const GRADE10_SCHOOL_LESSON_COUNT = 18;
 export const GRADE10_SCHOOL_QUESTION_COUNT = 271;
 export const GRADE10_PLATFORM_LESSON_COUNT = 8;
 export const GRADE10_PLATFORM_QUESTION_COUNT = 184;
+export const GRADE10_ENGLISH_LESSON_COUNT = 18;
+export const GRADE10_ENGLISH_QUESTION_COUNT = 271;
 
 function percent(completed: number, total: number): number {
   if (total <= 0) return 0;
@@ -14,22 +16,29 @@ function percent(completed: number, total: number): number {
 }
 
 /**
- * Opening Grade10 shows this explicit chooser before either track is entered.
- * Both tracks keep independent progress; choosing one never clears the other.
+ * Opening Grade10 shows this explicit chooser before any of the three tracks
+ * is entered. Every track keeps independent progress; choosing one never
+ * clears another, and all question banks are open from first entry.
  */
 export function Grade10TrackChooser({
   schoolCompleted,
   platformCompleted,
+  englishCompleted = 0,
   onChoose,
 }: {
   schoolCompleted: number;
   platformCompleted: number;
+  englishCompleted?: number;
   onChoose: (track: Grade10Track) => void;
 }) {
   const schoolPercent = percent(schoolCompleted, GRADE10_SCHOOL_LESSON_COUNT);
   const platformPercent = percent(
     platformCompleted,
     GRADE10_PLATFORM_LESSON_COUNT,
+  );
+  const englishPercent = percent(
+    englishCompleted,
+    GRADE10_ENGLISH_LESSON_COUNT,
   );
 
   return (
@@ -47,12 +56,13 @@ export function Grade10TrackChooser({
           اختر المنهج الذي تريد دراسته
         </h2>
         <p className="mt-2 text-sm leading-7 text-muted-foreground sm:text-base">
-          يوجد منهجان مستقلان في كورس أولى بكالوريا. يمكنك التبديل بينهما في أي
-          وقت دون فقدان تقدمك أو محاولاتك في أي منهج.
+          ثلاثة مسارات مستقلة في كورس أولى بكالوريا. يمكنك التبديل بينها في أي
+          وقت دون فقدان تقدمك أو محاولاتك في أي مسار، وكل بنوك الأسئلة متاحة من
+          أول دخول.
         </p>
       </div>
 
-      <div className="mt-6 grid gap-4 md:grid-cols-2">
+      <div className="mt-6 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
         <button
           type="button"
           data-grade10-track-option="school"
@@ -67,7 +77,8 @@ export function Grade10TrackChooser({
           </span>
           <span className="mt-2 block text-sm leading-7 text-muted-foreground">
             المحتوى الرسمي لمنهج المدرسة كما هو: {GRADE10_SCHOOL_LESSON_COUNT}{" "}
-            درسًا و{GRADE10_SCHOOL_QUESTION_COUNT} سؤالًا تفاعليًا.
+            درسًا و{GRADE10_SCHOOL_QUESTION_COUNT} سؤالًا تفاعليًا متاحًا من أول
+            دخول.
           </span>
           <span className="mt-5 block w-full">
             <span className="flex items-center justify-between text-xs font-semibold text-muted-foreground sm:text-sm">
@@ -99,8 +110,8 @@ export function Grade10TrackChooser({
           </span>
           <span className="mt-2 block text-sm leading-7 text-muted-foreground">
             مسار جافاسكربت متكامل: {GRADE10_PLATFORM_LESSON_COUNT} دروس مرتبة،
-            ثم {GRADE10_PLATFORM_QUESTION_COUNT} سؤالًا تفاعليًا تفتح بعد إكمال
-            الدروس.
+            و{GRADE10_PLATFORM_QUESTION_COUNT} سؤالًا تفاعليًا متاحًا من أول
+            دخول دون انتظار إكمال الدروس.
           </span>
           <span className="mt-5 block w-full">
             <span className="flex items-center justify-between text-xs font-semibold text-muted-foreground sm:text-sm">
@@ -117,30 +128,68 @@ export function Grade10TrackChooser({
             <ArrowRight className="h-4 w-4 transition group-hover:-translate-x-1" />
           </span>
         </button>
+
+        <button
+          type="button"
+          data-grade10-track-option="english"
+          dir="ltr"
+          lang="en"
+          onClick={() => onChoose("english")}
+          className="group flex h-full flex-col rounded-[1.5rem] border border-border bg-gradient-to-br from-amber-500/10 via-card to-card p-5 text-start transition hover:-translate-y-0.5 hover:border-amber-500/50 hover:shadow-lg sm:p-6"
+        >
+          <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-500/10 text-amber-700 dark:text-amber-300">
+            <Languages className="h-6 w-6" />
+          </span>
+          <span className="mt-4 block text-xl font-bold text-foreground sm:text-2xl">
+            School Curriculum — English
+          </span>
+          <span className="mt-2 block text-sm leading-7 text-muted-foreground">
+            English school-curriculum track: {GRADE10_ENGLISH_LESSON_COUNT}{" "}
+            lessons in textbook order with {GRADE10_ENGLISH_QUESTION_COUNT}{" "}
+            interactive questions available from first entry — fully LTR with
+            English text, tables, and feedback.
+          </span>
+          <span className="mt-5 block w-full">
+            <span className="flex items-center justify-between text-xs font-semibold text-muted-foreground sm:text-sm">
+              <span>
+                Completed lessons: {englishCompleted}/
+                {GRADE10_ENGLISH_LESSON_COUNT}
+              </span>
+              <span>{englishPercent}%</span>
+            </span>
+            <Progress value={englishPercent} className="mt-2 h-2" />
+          </span>
+          <span className="mt-5 inline-flex items-center gap-2 self-start text-sm font-semibold text-amber-700 dark:text-amber-300">
+            Open English track
+            <ArrowRight className="h-4 w-4 transition group-hover:translate-x-1" />
+          </span>
+        </button>
       </div>
     </section>
   );
 }
 
-/** Persistent switcher shown inside either track so progress is never lost. */
+/** Persistent switcher shown inside any track so progress is never lost. */
 export function Grade10TrackSwitcher({
   track,
   onChange,
   schoolCompleted,
   platformCompleted,
+  englishCompleted = 0,
 }: {
   track: Grade10Track;
   onChange: (track: Grade10Track) => void;
   schoolCompleted: number;
   platformCompleted: number;
+  englishCompleted?: number;
 }) {
   return (
     <div
       dir="rtl"
       data-grade10-track-switch
-      className="mb-5 flex flex-col gap-3 rounded-2xl border border-border bg-card/75 p-2 sm:flex-row sm:items-center sm:justify-between"
+      className="mb-5 flex flex-col gap-3 rounded-2xl border border-border bg-card/75 p-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between"
     >
-      <div className="grid w-full grid-cols-2 gap-2 sm:w-auto sm:grid-cols-2">
+      <div className="grid w-full grid-cols-3 gap-1.5 sm:w-auto">
         <button
           type="button"
           data-grade10-track-tab="school"
@@ -175,10 +224,33 @@ export function Grade10TrackSwitcher({
             {platformCompleted}/{GRADE10_PLATFORM_LESSON_COUNT}
           </span>
         </button>
+        <button
+          type="button"
+          data-grade10-track-tab="english"
+          aria-label="School Curriculum — English"
+          aria-pressed={track === "english"}
+          onClick={() => onChange("english")}
+          dir="ltr"
+          lang="en"
+          className={`inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-1.5 text-[11px] font-semibold transition sm:gap-2 sm:px-3 sm:text-sm ${
+            track === "english"
+              ? "bg-primary text-primary-foreground shadow-sm"
+              : "text-muted-foreground hover:bg-muted/70 hover:text-foreground"
+          }`}
+        >
+          <Languages className="h-4 w-4 shrink-0" />
+          <span className="leading-4">
+            <span className="sm:hidden">English</span>
+            <span className="hidden sm:inline">School English</span>
+          </span>
+          <span className="rounded-full bg-background/20 px-1.5 py-0.5 font-mono text-[10px] sm:px-2 sm:text-xs">
+            {englishCompleted}/{GRADE10_ENGLISH_LESSON_COUNT}
+          </span>
+        </button>
       </div>
       <p className="flex items-center gap-1.5 px-2 text-[11px] leading-5 text-muted-foreground sm:pe-3 sm:text-xs">
         <RefreshCw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-        التبديل بين المنهجين يحتفظ بتقدمك في كليهما.
+        التبديل بين المناهج الثلاثة يحتفظ بتقدمك في كل منها.
       </p>
     </div>
   );

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   createEmptyGrade10Progress,
+  grade10EnglishProgressStorageKey,
   grade10PlatformProgressStorageKey,
   grade10ProgressStorageKey,
   loadGrade10Progress,
@@ -9,7 +10,7 @@ import {
   type Grade10ProgressState,
 } from "@/lib/grade10Progress";
 
-export type Grade10ProgressNamespace = "school" | "platform";
+export type Grade10ProgressNamespace = "school" | "platform" | "english";
 
 /**
  * Per-question Grade10 progress lives in localStorage keyed by the student's
@@ -28,7 +29,9 @@ export function useGrade10Progress(
   const key = accessCode
     ? namespace === "platform"
       ? grade10PlatformProgressStorageKey(accessCode)
-      : grade10ProgressStorageKey(accessCode)
+      : namespace === "english"
+        ? grade10EnglishProgressStorageKey(accessCode)
+        : grade10ProgressStorageKey(accessCode)
     : null;
   const readStorage = () =>
     typeof window !== "undefined" ? window.localStorage : null;

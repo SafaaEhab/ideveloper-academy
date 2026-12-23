@@ -1,13 +1,19 @@
 import { describe, expect, it } from "vitest";
 import {
   createEmptyGrade10Progress,
+  GRADE10_ENGLISH_LESSONS_STORAGE_PREFIX,
+  GRADE10_ENGLISH_PROGRESS_STORAGE_PREFIX,
   GRADE10_PLATFORM_PROGRESS_STORAGE_PREFIX,
   GRADE10_PROGRESS_STORAGE_PREFIX,
+  grade10EnglishLessonsStorageKey,
+  grade10EnglishProgressStorageKey,
   grade10PlatformProgressStorageKey,
   grade10ProgressStorageKey,
   latestGrade10Attempt,
+  loadGrade10EnglishLessons,
   loadGrade10Progress,
   recordGrade10Attempt,
+  saveGrade10EnglishLessons,
   saveGrade10Progress,
   summarizeGrade10Progress,
 } from "./grade10Progress";
@@ -130,6 +136,104 @@ describe("grade10Progress", () => {
     expect(
       loadGrade10Progress(storage, schoolKey).records["g10p-1-q01"],
     ).toBeUndefined();
+  });
+
+  it("uses a separate English namespace for questions and lessons, leaving Arabic keys unchanged", () => {
+    expect(GRADE10_PROGRESS_STORAGE_PREFIX).toBe("idev-grade10-questions-v1:");
+    expect(GRADE10_PLATFORM_PROGRESS_STORAGE_PREFIX).toBe(
+      "idev-grade10-platform-questions-v1:",
+    );
+    expect(GRADE10_ENGLISH_PROGRESS_STORAGE_PREFIX).toBe(
+      "idev-grade10-english-questions-v1:",
+    );
+    expect(GRADE10_ENGLISH_LESSONS_STORAGE_PREFIX).toBe(
+      "idev-grade10-english-lessons-v1:",
+    );
+    expect(grade10EnglishProgressStorageKey("IDA-STUDENT-A")).toBe(
+      "idev-grade10-english-questions-v1:IDA-STUDENT-A",
+    );
+    expect(grade10EnglishProgressStorageKey(" IDA-STUDENT-A ")).toBe(
+      "idev-grade10-english-questions-v1:IDA-STUDENT-A",
+    );
+    expect(grade10EnglishLessonsStorageKey("IDA-STUDENT-A")).toBe(
+      "idev-grade10-english-lessons-v1:IDA-STUDENT-A",
+    );
+    const allKeys = new Set([
+      grade10ProgressStorageKey("IDA-STUDENT-A"),
+      grade10PlatformProgressStorageKey("IDA-STUDENT-A"),
+      grade10EnglishProgressStorageKey("IDA-STUDENT-A"),
+      grade10EnglishLessonsStorageKey("IDA-STUDENT-A"),
+    ]);
+    expect(allKeys.size).toBe(4);
+
+    const storage = memoryStorage();
+    const schoolKey = grade10ProgressStorageKey("IDA-STUDENT-A");
+    const englishKey = grade10EnglishProgressStorageKey("IDA-STUDENT-A");
+    let schoolState = recordGrade10Attempt(
+      createEmptyGrade10Progress(),
+      "w01-p01-q01",
+      0,
+      true,
+      "2026-12-23T10:00:00.000Z",
+    );
+    saveGrade10Progress(storage, schoolKey, schoolState);
+    let englishState = recordGrade10Attempt(
+      createEmptyGrade10Progress(),
+      "eng-w01-p01-q01",
+      1,
+      false,
+      "2026-12-23T10:01:00.000Z",
+    );
+    saveGrade10Progress(storage, englishKey, englishState);
+    schoolState = recordGrade10Attempt(
+      schoolState,
+      "w01-p01-q01",
+      0,
+      true,
+      "2026-12-23T10:02:00.000Z",
+    );
+    saveGrade10Progress(storage, schoolKey, schoolState as typeof englishState);
+
+    expect(loadGrade10Progress(storage, englishKey).records).toEqual(
+      englishState.records,
+    );
+    expect(loadGrade10Progress(storage, schoolKey).records).toEqual(
+      schoolState.records,
+    );
+    expect(loadGrade10Progress(storage, englishKey).records["w01-p01-q01"]).toBeUndefined();
+    expect(loadGrade10Progress(storage, schoolKey).records["eng-w01-p01-q01"]).toBeUndefined();
+  });
+
+  it("persists English lesson completion independently and filters invalid ids", () => {
+    const storage = memoryStorage();
+    const validIds = Array.from({ length: 18 }, (_, index) => `g10e-${index + 1}`);
+    expect(loadGrade10EnglishLessons(storage, "IDA-STUDENT-A", validIds)).toEqual([]);
+    saveGrade10EnglishLessons(storage, "IDA-STUDENT-A", [
+      "g10e-1",
+      "g10e-2",
+      "g10e-2",
+      "g10-1",
+      "g10p-1",
+      "unknown",
+    ]);
+    expect(
+      storage.values.get(grade10EnglishLessonsStorageKey("IDA-STUDENT-A")),
+    ).toBe(JSON.stringify(["g10e-1", "g10e-2", "g10-1", "g10p-1", "unknown"]));
+    expect(
+      loadGrade10EnglishLessons(storage, "IDA-STUDENT-A", validIds),
+    ).toEqual(["g10e-1", "g10e-2"]);
+    expect(
+      loadGrade10EnglishLessons(storage, "IDA-STUDENT-B", validIds),
+    ).toEqual([]);
+    expect(loadGrade10EnglishLessons(null, "IDA-STUDENT-A", validIds)).toEqual([]);
+    const corrupt = memoryStorage({
+      [grade10EnglishLessonsStorageKey("bad")]: "{not-json",
+    });
+    expect(loadGrade10EnglishLessons(corrupt, "bad", validIds)).toEqual([]);
+    const wrongShape = memoryStorage({
+      [grade10EnglishLessonsStorageKey("bad")]: JSON.stringify({ ids: ["g10e-1"] }),
+    });
+    expect(loadGrade10EnglishLessons(wrongShape, "bad", validIds)).toEqual([]);
   });
 
   it("returns empty state for corrupted or missing storage data", () => {

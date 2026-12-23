@@ -30,14 +30,17 @@ export type Grade10QuestionContentVariant =
   | "option"
   | "explanation";
 
+export type Grade10QuestionCardLocale = "ar" | "en";
+
 export default function Grade10QuestionCard({
   question,
   record,
   onConfirm,
   headingIndex,
   showSourceMetadata = true,
-  wrongExplanationLabel = "ليه دي الصح؟ ",
-  correctExplanationLabel = "التعليل/الإجابة: ",
+  wrongExplanationLabel,
+  correctExplanationLabel,
+  locale = "ar",
   renderContent,
 }: {
   question: Grade10QuestionCardQuestion;
@@ -49,12 +52,24 @@ export default function Grade10QuestionCard({
   showSourceMetadata?: boolean;
   wrongExplanationLabel?: string;
   correctExplanationLabel?: string;
+  /** Interface language/direction; the English school track is fully LTR. */
+  locale?: Grade10QuestionCardLocale;
   /** Optional rich-text renderer (platform questions contain code fences). */
   renderContent?: (
     text: string,
     variant: Grade10QuestionContentVariant,
   ) => ReactNode;
 }) {
+  const isEnglish = locale === "en";
+  const dir = isEnglish ? "ltr" : "rtl";
+  const lang = isEnglish ? "en" : "ar";
+  const resolvedWrongExplanationLabel =
+    wrongExplanationLabel ??
+    (isEnglish ? "Why this is correct: " : "ليه دي الصح؟ ");
+  const resolvedCorrectExplanationLabel =
+    correctExplanationLabel ??
+    (isEnglish ? "Explanation: " : "التعليل/الإجابة: ");
+
   const renderText = (
     text: string,
     variant: Grade10QuestionContentVariant,
@@ -106,8 +121,9 @@ export default function Grade10QuestionCard({
 
   return (
     <article
-      dir="rtl"
-      lang="ar"
+      dir={dir}
+      lang={lang}
+      data-question-locale={locale}
       className="rounded-2xl border border-border/70 bg-card/75 p-4 shadow-sm sm:p-5"
       data-question-id={question.id}
     >
@@ -118,21 +134,32 @@ export default function Grade10QuestionCard({
           </Badge>
         ) : null}
         <Badge variant="outline" className="rounded-full">
-          {questionKind === "truefalse" ? "صح / خطأ" : "اختيار من متعدد"}
+          {questionKind === "truefalse"
+            ? isEnglish
+              ? "True / False"
+              : "صح / خطأ"
+            : isEnglish
+              ? "Multiple choice"
+              : "اختيار من متعدد"}
         </Badge>
         {typeof question.unitId === "number" ? (
-          <span>الوحدة {question.unitId}</span>
+          <span>
+            {isEnglish ? `Unit ${question.unitId}` : `الوحدة ${question.unitId}`}
+          </span>
         ) : null}
         {typeof question.lessonNumber === "number" &&
         question.lessonTitle ? (
           <span>
-            الدرس {question.lessonNumber}:{" "}
+            {isEnglish
+              ? `Lesson ${question.lessonNumber}: `
+              : `الدرس ${question.lessonNumber}: `}
             {sanitizeGrade10DisplayText(question.lessonTitle)}
           </span>
         ) : null}
         {showSourceMetadata && question.reference ? (
           <span>
-            مرجع الكتاب: {sanitizeGrade10DisplayText(question.reference)}
+            {isEnglish ? "Book reference: " : "مرجع الكتاب: "}
+            {sanitizeGrade10DisplayText(question.reference)}
           </span>
         ) : null}
       </div>
@@ -158,7 +185,8 @@ export default function Grade10QuestionCard({
             tone =
               "border-emerald-500 bg-emerald-500/10 text-emerald-800 dark:text-emerald-200";
           } else if (chosenInResult) {
-            tone = "border-rose-500 bg-rose-500/10 text-rose-800 dark:text-rose-200";
+            tone =
+              "border-rose-500 bg-rose-500/10 text-rose-800 dark:text-rose-200";
           } else {
             tone = "border-border/50 bg-background/40 text-muted-foreground";
           }
@@ -171,14 +199,18 @@ export default function Grade10QuestionCard({
               onClick={() => {
                 if (!isResult) setSelected(optionIndex);
               }}
-              dir="rtl"
+              dir={dir}
               className={`flex min-h-11 items-start gap-3 rounded-xl border p-3 text-start text-sm leading-7 transition disabled:cursor-default ${tone}`}
             >
               <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-current/20 bg-background/50 font-mono text-xs font-bold">
                 {question.options.length === 2
-                  ? optionIndex === 0
-                    ? "ص"
-                    : "خ"
+                  ? isEnglish
+                    ? optionIndex === 0
+                      ? "T"
+                      : "F"
+                    : optionIndex === 0
+                      ? "ص"
+                      : "خ"
                   : optionIndex + 1}
               </span>
               <span className="min-w-0 flex-1 whitespace-pre-line">
@@ -209,7 +241,7 @@ export default function Grade10QuestionCard({
             disabled={selected === null}
             onClick={confirm}
           >
-            تأكيد الإجابة
+            {isEnglish ? "Confirm answer" : "تأكيد الإجابة"}
           </Button>
         ) : (
           <Button
@@ -219,12 +251,14 @@ export default function Grade10QuestionCard({
             onClick={retry}
           >
             <RotateCcw className="h-4 w-4" />
-            حاول مرة أخرى
+            {isEnglish ? "Try again" : "حاول مرة أخرى"}
           </Button>
         )}
         {attemptsCount > 0 ? (
           <span className="text-[11px] text-muted-foreground">
-            المحاولات المسجلة: {attemptsCount}
+            {isEnglish
+              ? `Recorded attempts: ${attemptsCount}`
+              : `المحاولات المسجلة: ${attemptsCount}`}
           </span>
         ) : null}
       </div>
@@ -245,11 +279,19 @@ export default function Grade10QuestionCard({
             ) : (
               <XCircle className="h-4 w-4 shrink-0" />
             )}
-            {isCorrect ? "إجابة صحيحة" : "إجابة غير صحيحة"}
+            {isCorrect
+              ? isEnglish
+                ? "Correct answer"
+                : "إجابة صحيحة"
+              : isEnglish
+                ? "Incorrect answer"
+                : "إجابة غير صحيحة"}
           </div>
           {!isCorrect ? (
             <div className="mt-2">
-              <span className="font-bold">الإجابة الصحيحة: </span>
+              <span className="font-bold">
+                {isEnglish ? "Correct answer: " : "الإجابة الصحيحة: "}
+              </span>
               <span className="whitespace-pre-line font-semibold text-emerald-800 dark:text-emerald-200">
                 {renderText(question.options[question.answer] ?? "", "option")}
               </span>
@@ -257,22 +299,29 @@ export default function Grade10QuestionCard({
           ) : null}
           <div className="mt-2">
             <span className="font-bold">
-              {isCorrect ? correctExplanationLabel : wrongExplanationLabel}
+              {isCorrect
+                ? resolvedCorrectExplanationLabel
+                : resolvedWrongExplanationLabel}
             </span>
             <span className="whitespace-pre-line">
               {renderText(
-                getGrade10QuestionExplanation({
-                  id: question.id,
-                  kind: questionKind,
-                  explanation: question.explanation,
-                }),
+                getGrade10QuestionExplanation(
+                  {
+                    id: question.id,
+                    kind: questionKind,
+                    explanation: question.explanation,
+                  },
+                  locale,
+                ),
                 "explanation",
               )}
             </span>
           </div>
           {showSourceMetadata && question.reference ? (
             <div className="mt-2 text-xs text-muted-foreground">
-              <span className="font-bold">مرجع الكتاب: </span>
+              <span className="font-bold">
+                {isEnglish ? "Book reference: " : "مرجع الكتاب: "}
+              </span>
               {sanitizeGrade10DisplayText(question.reference)}
             </div>
           ) : null}

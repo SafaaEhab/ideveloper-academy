@@ -2,7 +2,6 @@ import { useMemo } from "react";
 import {
   BookOpen,
   CheckCircle2,
-  LockKeyhole,
   Map,
   Target,
 } from "lucide-react";
@@ -16,7 +15,6 @@ import { renderGrade10PlatformQuestionContent } from "@/components/Grade10Platfo
 import {
   GRADE10_PLATFORM_QUESTION_COUNT,
   allGrade10PlatformLessons,
-  areAllGrade10PlatformLessonsComplete,
   completedPlatformLessonCount,
   grade10PlatformQuestionGroups,
 } from "@/data/grade10PlatformCurriculum";
@@ -53,8 +51,8 @@ function scrollToId(id: string) {
  * Independent «منهج المنصة» track for Grade10:
  *  - 8 JavaScript lessons in booklet order, no questions inside lessons;
  *  - lesson completion stored with the student's account (ids g10p-1..g10p-8);
- *  - 184 interactive questions locked until all 8 lessons are completed, then
- *    opened separately and grouped per lesson (24×7 + 16);
+ *  - 184 interactive questions grouped per lesson (24×7 + 16), open from
+ *    first entry separately from the lessons without any completion gate;
  *  - question attempts live in the platform-only localStorage namespace.
  */
 export default function Grade10PlatformPortal({
@@ -83,11 +81,10 @@ export default function Grade10PlatformPortal({
   const completionPercent = Math.round(
     (completedCount / allGrade10PlatformLessons.length) * 100,
   );
-  const lessonsDone = areAllGrade10PlatformLessonsComplete(completedLessonIds);
   const selectedLesson =
     allGrade10PlatformLessons.find(lesson => lesson.id === selectedLessonId) ??
     allGrade10PlatformLessons[0]!;
-  const bankMode = showQuestions && lessonsDone;
+  const bankMode = showQuestions;
   const activeGroup =
     grade10PlatformQuestionGroups.find(
       group => group.lessonNumber === questionLessonNumber,
@@ -125,8 +122,8 @@ export default function Grade10PlatformPortal({
               <p className="mt-2 max-w-2xl text-sm leading-7 text-muted-foreground sm:text-base">
                 مسار جافاسكربت من {allGrade10PlatformLessons.length} دروس مرتبة
                 كما في المنهج، ثم بنك أسئلة تفاعلي من{" "}
-                {GRADE10_PLATFORM_QUESTION_COUNT} سؤالًا يُفتح بعد إكمال جميع
-                الدروس.
+                {GRADE10_PLATFORM_QUESTION_COUNT} سؤالًا متاح من أول دخول دون
+                انتظار إكمال الدروس.
               </p>
             </div>
             <div className="hidden rounded-2xl bg-primary/10 p-4 text-primary sm:block">
@@ -269,7 +266,7 @@ export default function Grade10PlatformPortal({
             >
               <div className="mb-2 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-sm font-semibold sm:text-base">
-                  <LockKeyhole className="h-4 w-4 text-primary" />
+                  <BookOpen className="h-4 w-4 text-primary" />
                   بنك أسئلة منهج المنصة
                 </div>
                 <Badge variant="outline" className="rounded-full">
@@ -277,37 +274,20 @@ export default function Grade10PlatformPortal({
                 </Badge>
               </div>
               <p className="text-xs leading-6 text-muted-foreground sm:text-sm">
-                {lessonsDone
-                  ? "أكملت جميع دروس منهج المنصة. يمكنك الآن فتح بنك الأسئلة والتنقل بين أسئلة الدروس الثمانية."
-                  : `الأسئلة مقفلة حتى إكمال جميع دروس منهج المنصة الثمانية. أكملت ${completedCount} من ${allGrade10PlatformLessons.length} دروس.`}
+                بنك الأسئلة متاح من أول دخول. افتحه للتنقل بين أسئلة الدروس
+                الثمانية ومتابعة تقدمك، دون انتظار إكمال أي درس.
               </p>
               <Button
                 type="button"
                 data-platform-open-questions
-                disabled={!lessonsDone}
-                title={
-                  !lessonsDone
-                    ? "أكمل جميع دروس منهج المنصة أولًا لفتح الأسئلة"
-                    : undefined
-                }
                 onClick={() => {
                   onShowQuestionsChange(true);
                   scrollToId("platform-questions-detail");
                 }}
                 className="mt-3 min-h-11 w-full rounded-xl"
               >
-                {lessonsDone ? (
-                  <>
-                    <BookOpen className="me-2 h-4 w-4" />
-                    فتح بنك الأسئلة
-                  </>
-                ) : (
-                  <>
-                    <LockKeyhole className="me-2 h-4 w-4" />
-                    أكمل الدروس ({completedCount}/
-                    {allGrade10PlatformLessons.length}) لفتح الأسئلة
-                  </>
-                )}
+                <BookOpen className="me-2 h-4 w-4" />
+                افتح بنك الأسئلة
               </Button>
             </div>
           )}

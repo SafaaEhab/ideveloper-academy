@@ -25,6 +25,10 @@ export type Grade10ProgressSummary = {
 export const GRADE10_PROGRESS_STORAGE_PREFIX = "idev-grade10-questions-v1:";
 export const GRADE10_PLATFORM_PROGRESS_STORAGE_PREFIX =
   "idev-grade10-platform-questions-v1:";
+export const GRADE10_ENGLISH_PROGRESS_STORAGE_PREFIX =
+  "idev-grade10-english-questions-v1:";
+export const GRADE10_ENGLISH_LESSONS_STORAGE_PREFIX =
+  "idev-grade10-english-lessons-v1:";
 
 export function grade10ProgressStorageKey(accessCode: string): string {
   return `${GRADE10_PROGRESS_STORAGE_PREFIX}${accessCode.trim()}`;
@@ -33,6 +37,51 @@ export function grade10ProgressStorageKey(accessCode: string): string {
 /** Separate namespace so school and platform question attempts never collide. */
 export function grade10PlatformProgressStorageKey(accessCode: string): string {
   return `${GRADE10_PLATFORM_PROGRESS_STORAGE_PREFIX}${accessCode.trim()}`;
+}
+
+/** Separate namespace for the English school-curriculum track. */
+export function grade10EnglishProgressStorageKey(accessCode: string): string {
+  return `${GRADE10_ENGLISH_PROGRESS_STORAGE_PREFIX}${accessCode.trim()}`;
+}
+
+export function grade10EnglishLessonsStorageKey(accessCode: string): string {
+  return `${GRADE10_ENGLISH_LESSONS_STORAGE_PREFIX}${accessCode.trim()}`;
+}
+
+export function loadGrade10EnglishLessons(
+  storage: Pick<Storage, "getItem"> | null | undefined,
+  accessCode: string | null | undefined,
+  validLessonIds: readonly string[],
+): string[] {
+  if (!storage || !accessCode) return [];
+  try {
+    const raw = storage.getItem(grade10EnglishLessonsStorageKey(accessCode));
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const valid = new Set(validLessonIds);
+    return parsed.filter(
+      (id): id is string => typeof id === "string" && valid.has(id),
+    );
+  } catch {
+    return [];
+  }
+}
+
+export function saveGrade10EnglishLessons(
+  storage: Pick<Storage, "setItem"> | null | undefined,
+  accessCode: string | null | undefined,
+  lessonIds: readonly string[],
+): void {
+  if (!storage || !accessCode) return;
+  try {
+    storage.setItem(
+      grade10EnglishLessonsStorageKey(accessCode),
+      JSON.stringify(Array.from(new Set(lessonIds))),
+    );
+  } catch {
+    /* storage unavailable */
+  }
 }
 
 export function createEmptyGrade10Progress(): Grade10ProgressState {

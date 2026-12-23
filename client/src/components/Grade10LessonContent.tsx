@@ -33,9 +33,29 @@ export type Grade10LessonSection = {
  *    «الشرح المبسّط» section;
  *  - the definitions and warnings sections are appended as alert sections.
  */
+export type Grade10LessonContentLocale = "ar" | "en";
+
+const LESSON_SECTION_TITLES: Record<
+  Grade10LessonContentLocale,
+  { explanation: string; definitions: string; warnings: string }
+> = {
+  ar: {
+    explanation: "الشرح المبسّط",
+    definitions: "تعريفات ونقاط حفظ كما بالكتاب",
+    warnings: "تنبيهات أخطاء",
+  },
+  en: {
+    explanation: "Simplified Explanation",
+    definitions: "Definitions and Key Points to Memorize (as in the Textbook)",
+    warnings: "Mistake Warnings",
+  },
+};
+
 export function buildGrade10LessonSections(
   lesson: Grade10Lesson,
+  locale: Grade10LessonContentLocale = "ar",
 ): Grade10LessonSection[] {
+  const titles = LESSON_SECTION_TITLES[locale];
   const sections: Grade10LessonSection[] = [];
   let current: Grade10LessonSection | null = null;
 
@@ -53,7 +73,7 @@ export function buildGrade10LessonSections(
     if (!current) {
       current = {
         id: `${lesson.id}-section-${sections.length}`,
-        title: "الشرح المبسّط",
+        title: titles.explanation,
         blocks: [],
         tone: "default",
       };
@@ -65,7 +85,7 @@ export function buildGrade10LessonSections(
   if (lesson.definitions.length > 0) {
     sections.push({
       id: `${lesson.id}-definitions`,
-      title: "تعريفات ونقاط حفظ كما بالكتاب",
+      title: titles.definitions,
       blocks: lesson.definitions,
       tone: "definitions",
     });
@@ -73,7 +93,7 @@ export function buildGrade10LessonSections(
   if (lesson.warnings.length > 0) {
     sections.push({
       id: `${lesson.id}-warnings`,
-      title: "تنبيهات أخطاء",
+      title: titles.warnings,
       blocks: lesson.warnings,
       tone: "warnings",
     });
@@ -307,10 +327,15 @@ function Grade10Blocks({
  */
 export default function Grade10LessonContent({
   lesson,
+  locale = "ar",
 }: {
   lesson: Grade10Lesson;
+  locale?: Grade10LessonContentLocale;
 }) {
-  const sections = buildGrade10LessonSections(lesson);
+  const isEnglish = locale === "en";
+  const dir = isEnglish ? "ltr" : "rtl";
+  const lang = isEnglish ? "en" : "ar";
+  const sections = buildGrade10LessonSections(lesson, locale);
   const [openSections, setOpenSections] = useState<number[]>([0, 1, 2]);
 
   useEffect(() => {
@@ -318,7 +343,12 @@ export default function Grade10LessonContent({
   }, [lesson.id]);
 
   return (
-    <div dir="rtl" lang="ar" className="space-y-4">
+    <div
+      dir={dir}
+      lang={lang}
+      data-grade10-lesson-locale={locale}
+      className="space-y-4"
+    >
       {sections.map((section, index) => {
         const isOpen = openSections.includes(index);
         const panelId = `${section.id}-panel`;
@@ -331,7 +361,7 @@ export default function Grade10LessonContent({
           >
             <button
               type="button"
-              dir="rtl"
+              dir={dir}
               aria-expanded={isOpen}
               aria-controls={panelId}
               onClick={() =>
@@ -348,7 +378,7 @@ export default function Grade10LessonContent({
                   {index + 1}
                 </span>
                 <span
-                  dir="rtl"
+                  dir={dir}
                   className="min-w-0 break-words text-start text-base font-bold leading-7 sm:text-lg"
                 >
                   {renderGrade10Inline(section.title)}

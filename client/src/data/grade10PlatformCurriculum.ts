@@ -46,10 +46,8 @@ export const GRADE10_PLATFORM_QUESTION_COUNT =
   allGrade10PlatformQuestions.length;
 
 /**
- * The platform question bank opens separately only after every one of the 8
- * platform lessons is completed. Completed ids come from the account/local
- * progress union, so school lesson ids never unlock the platform bank early and
- * platform ids never count toward the school bank gate.
+ * Retained legacy helper for progress summaries/tests only. The platform
+ * question bank has no lesson-completion gate and stays open from first entry.
  */
 export function areAllGrade10PlatformLessonsComplete(
   completedLessonIds: readonly string[],

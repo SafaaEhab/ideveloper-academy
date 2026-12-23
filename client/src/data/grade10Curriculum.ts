@@ -97,9 +97,8 @@ export const QUESTION_BANK_PHASE: CurriculumPhase = {
 };
 
 /**
- * The separate question bank stays locked until the student has completed
- * every Grade10 lesson. Saved lesson ids come from the account/local progress,
- * so extras never unlock it early and any missing lesson keeps it closed.
+ * Retained legacy helper for progress summaries/tests only. The question bank
+ * has no lesson-completion gate and stays open from first entry.
  */
 export function areAllGrade10LessonsComplete(
   completedLessonIds: readonly string[],

@@ -52,13 +52,21 @@ import {
 } from "@/data/scratchCurriculum";
 import {
   allGrade10Lessons,
-  areAllGrade10LessonsComplete,
   curriculumPhases as grade10Phases,
   QUESTION_BANK_PHASE,
   questionBank,
   quickTrainingQuestions,
   type Grade10Lesson,
 } from "@/data/grade10Curriculum";
+import {
+  allGrade10SchoolEnglishLessons,
+  grade10EnglishPhases,
+  GRADE10_ENGLISH_QUESTION_BANK_PHASE,
+  GRADE10_ENGLISH_QUESTION_COUNT as GRADE10_ENGLISH_TOTAL_QUESTION_COUNT,
+  completedEnglishLessonCount,
+  schoolEnglishQuestionBank,
+  schoolEnglishQuickQuestions,
+} from "@/data/grade10SchoolEnglishCurriculum";
 import {
   allGrade10PlatformLessons,
   completedPlatformLessonCount,
@@ -73,7 +81,11 @@ import {
 } from "@/components/Grade10TrackSelector";
 import { useGrade10Progress } from "@/hooks/useGrade10Progress";
 import { sanitizeGrade10DisplayText } from "@/lib/grade10Display";
-import { summarizeGrade10Progress } from "@/lib/grade10Progress";
+import {
+  loadGrade10EnglishLessons,
+  saveGrade10EnglishLessons,
+  summarizeGrade10Progress,
+} from "@/lib/grade10Progress";
 import WebCourse from "@/components/WebCourse";
 import PythonRunner from "@/components/PythonRunner";
 import CertificateClaim from "@/components/CertificateClaim";
@@ -129,6 +141,9 @@ const GRADE10_HERO = "/curriculum/grade10/hero-bac-ai.jpg";
 const GRADE10_PHASES: Record<number, string> = Object.fromEntries(
   grade10Phases.map(item => [item.id, item.en]),
 );
+const GRADE10_ENGLISH_PHASES: Record<number, string> = Object.fromEntries(
+  grade10EnglishPhases.map(item => [item.id, item.en]),
+);
 
 const text = {
   back: "العودة للرئيسية",
@@ -179,6 +194,7 @@ export default function StudentPortal() {
   const [platformLessonId, setPlatformLessonId] = useState("g10p-1");
   const [platformShowQuestions, setPlatformShowQuestions] = useState(false);
   const [platformQuestionLesson, setPlatformQuestionLesson] = useState(1);
+  const [englishCompletedLessons, setEnglishCompletedLessons] = useState<string[]>([]);
   const [completedLessons, setCompletedLessons] = useState<string[]>([]);
   const progressLoadedFor = useRef<string | null>(null);
   const [openSections, setOpenSections] = useState<number[]>([0, 1, 2]);
@@ -226,6 +242,10 @@ export default function StudentPortal() {
   const completeLesson = trpc.portal.setLessonComplete.useMutation();
   const submitQuizMutation = trpc.portal.submitQuiz.useMutation();
   const grade10Progress = useGrade10Progress(student?.accessCode ?? null);
+  const grade10EnglishProgress = useGrade10Progress(
+    student?.accessCode ?? null,
+    "english",
+  );
   const enrolledCourses = useMemo(() => student?.courses ?? [], [student]);
   const enrolledCount = enrolledCourses.length;
   // Single course â†’ open directly. Multiple courses â†’ chooser until one is picked.
@@ -234,37 +254,48 @@ export default function StudentPortal() {
   const showChooser = Boolean(student) && enrolledCount > 1 && !selectedCourse;
   const isScratch = effectiveCourse === "Scratch";
   const isGrade10 = effectiveCourse === "Grade10";
+  const isEnglishTrack = isGrade10 && grade10Track === "english";
   const courseName = effectiveCourse ?? "Python";
-  // Lesson material stays English LTR for Python/Scratch; only Grade10 is
-  // authored in Arabic and reads right-to-left.
-  const contentDir = isGrade10 ? "rtl" : "ltr";
-  // Every portal interface is Arabic and right-to-left, including courses whose
-  // lesson material is written in English.
+  // Lesson material stays English LTR for Python/Scratch and the English
+  // Grade10 track; the two Arabic Grade10 tracks read right-to-left.
+  const contentDir = isGrade10 && !isEnglishTrack ? "rtl" : "ltr";
+  const contentLang = isGrade10 && !isEnglishTrack ? "ar" : "en";
+  // The portal chrome stays Arabic RTL; the English track subtree overrides it.
   useDocumentLocale("ar", "rtl");
   const curriculumLessons = isScratch
     ? allScratchLessons
-    : isGrade10
-      ? allGrade10Lessons
-      : allPythonLessons;
+    : isEnglishTrack
+      ? allGrade10SchoolEnglishLessons
+      : isGrade10
+        ? allGrade10Lessons
+        : allPythonLessons;
   const curriculumCoreLessons = isScratch
     ? allScratchLessons.filter(lesson => lesson.kind === "core")
-    : isGrade10
-      ? allGrade10Lessons
-      : coreLessons;
+    : isEnglishTrack
+      ? allGrade10SchoolEnglishLessons
+      : isGrade10
+        ? allGrade10Lessons
+        : coreLessons;
   const curriculumProblemLessons = isScratch
     ? allScratchLessons.filter(lesson => lesson.kind === "problem")
-    : isGrade10
-      ? allGrade10Lessons
-      : problemSolvingLessons;
-  // Grade10 has two independent tracks; completion ids from both tracks are
-  // kept together in the account/localStorage list so switching tracks never
-  // drops either track's progress.
+    : isEnglishTrack
+      ? allGrade10SchoolEnglishLessons.filter(lesson => lesson.kind === "problem")
+      : isGrade10
+        ? allGrade10Lessons
+        : problemSolvingLessons;
+  // Grade10's Arabic school/platform tracks keep server-accounted completion
+  // ids together; the English track keeps its own localStorage keys so no
+  // track ever overwrites another and no server schema change is needed.
   const grade10AllLessonIds = useMemo(
     () =>
       [
         ...allGrade10Lessons.map(lesson => lesson.id),
         ...allGrade10PlatformLessons.map(lesson => lesson.id),
       ],
+    [],
+  );
+  const grade10EnglishLessonIds = useMemo(
+    () => allGrade10SchoolEnglishLessons.map(lesson => lesson.id),
     [],
   );
   const courseProgressLessonIds = useMemo(
@@ -325,7 +356,7 @@ export default function StudentPortal() {
         .map(item => item.lessonId),
     );
   }, [student, courseName, courseProgressLessonIds, learning.data]);
-  // Every Grade10 visit starts on the clear school/platform chooser; choosing
+  // Every Grade10 visit starts on the clear three-track chooser; choosing
   // another course also resets the chooser for the next Grade10 entry.
   useEffect(() => {
     setGrade10Track(null);
@@ -338,6 +369,22 @@ export default function StudentPortal() {
       setGrade10Track(null);
     }
   }, [effectiveCourse]);
+  // English lesson completion is independent and device-local (own key),
+  // mirroring the school track's 18 lessons without touching server schemas.
+  useEffect(() => {
+    if (!student?.accessCode) {
+      setEnglishCompletedLessons([]);
+      return;
+    }
+    const storage = typeof window !== "undefined" ? window.localStorage : null;
+    setEnglishCompletedLessons(
+      loadGrade10EnglishLessons(
+        storage,
+        student.accessCode,
+        grade10EnglishLessonIds,
+      ),
+    );
+  }, [student?.accessCode, grade10EnglishLessonIds]);
   const journey =
     portalView === "performance"
       ? "أدائي"
@@ -348,36 +395,53 @@ export default function StudentPortal() {
         : isGrade10
           ? grade10Track === null
             ? "اختر منهجك في أولى بكالوريا"
-            : "رحلتك في أولى بكالوريا"
+            : isEnglishTrack
+              ? "Your Grade 10 journey — School Curriculum English"
+              : "رحلتك في أولى بكالوريا"
           : `رحلتك في ${courseName}`;
+  const questionBankPhase = isEnglishTrack
+    ? GRADE10_ENGLISH_QUESTION_BANK_PHASE
+    : QUESTION_BANK_PHASE;
   const phases = isScratch
     ? scratchPhases
     : isGrade10
-      ? [...grade10Phases, QUESTION_BANK_PHASE]
+      ? isEnglishTrack
+        ? [...grade10EnglishPhases, GRADE10_ENGLISH_QUESTION_BANK_PHASE]
+        : [...grade10Phases, QUESTION_BANK_PHASE]
       : curriculumPhases;
-  // The Baccalaureate roadmap ends with the booklet's interactive assessment
-  // banks and quick-training questions (per-question progress is local to the
-  // student's access code while lesson completion stays on the account).
-  const grade10LessonsDone =
-    isGrade10 && areAllGrade10LessonsComplete(completedLessons);
-  const bankMode =
-    isGrade10 && activePhase === QUESTION_BANK_PHASE.id && grade10LessonsDone;
+  // The Baccalaureate roadmap ends with interactive assessment banks and
+  // quick-training questions. They are open from first entry in every track;
+  // per-question progress is local to the student's access code.
+  const bankMode = isGrade10 && activePhase === questionBankPhase.id;
   const [activeBankWeek, setActiveBankWeek] = useState(1);
   const [bankClosedParts, setBankClosedParts] = useState<number[]>([]);
   const activeQuick = isGrade10 && activeBankWeek === 0;
+  const grade10QuestionBankGroups = isEnglishTrack
+    ? schoolEnglishQuestionBank
+    : questionBank;
+  const grade10QuickTraining = isEnglishTrack
+    ? schoolEnglishQuickQuestions
+    : quickTrainingQuestions;
+  const activeGrade10Progress = isEnglishTrack
+    ? grade10EnglishProgress
+    : grade10Progress;
+  const grade10TotalQuestionCount = isEnglishTrack
+    ? GRADE10_ENGLISH_TOTAL_QUESTION_COUNT
+    : 271;
   const activeBank = activeQuick
     ? null
-    : questionBank.find(group => group.id === activeBankWeek) ?? questionBank[0];
+    : grade10QuestionBankGroups.find(group => group.id === activeBankWeek) ??
+      grade10QuestionBankGroups[0];
   const activeWeekQuestions = activeQuick
-    ? quickTrainingQuestions
+    ? grade10QuickTraining
     : activeBank?.parts.flatMap(part => part.questions) ?? [];
   const activeWeekProgress = summarizeGrade10Progress(
     activeWeekQuestions,
-    grade10Progress.state.records,
+    activeGrade10Progress.state.records,
   );
   const quickProgress = summarizeGrade10Progress(
-    quickTrainingQuestions,
-    grade10Progress.state.records,
+    grade10QuickTraining,
+    activeGrade10Progress.state.records,
   );
   const visibleLessons = useMemo(
     () =>
@@ -394,14 +458,29 @@ export default function StudentPortal() {
     ? (selectedLesson as Grade10Lesson)
     : null;
   const validCompletedLessons = useMemo(() => {
-    const validIds = new Set(curriculumLessons.map(lesson => lesson.id));
+    const validIds = new Set(
+      (isGrade10 ? allGrade10Lessons : curriculumLessons).map(
+        lesson => lesson.id,
+      ),
+    );
     return completedLessons.filter(id => validIds.has(id));
-  }, [completedLessons, curriculumLessons]);
+  }, [completedLessons, curriculumLessons, isGrade10]);
+  const validEnglishCompletedLessons = useMemo(() => {
+    const validIds = new Set(grade10EnglishLessonIds);
+    return englishCompletedLessons.filter(id => validIds.has(id));
+  }, [englishCompletedLessons, grade10EnglishLessonIds]);
+  const activeCompletedLessons = isEnglishTrack
+    ? validEnglishCompletedLessons
+    : validCompletedLessons;
+  const activeCompletedSet = useMemo(
+    () => new Set(activeCompletedLessons),
+    [activeCompletedLessons],
+  );
   const completionPercent =
     curriculumLessons.length === 0
       ? 0
       : Math.round(
-          (validCompletedLessons.length / curriculumLessons.length) * 100
+          (activeCompletedLessons.length / curriculumLessons.length) * 100
         );
   const quizScore = selectedLesson.quiz.reduce(
     (score, item, index) =>
@@ -448,6 +527,7 @@ export default function StudentPortal() {
     setPlatformLessonId("g10p-1");
     setPlatformShowQuestions(false);
     setPlatformQuestionLesson(1);
+    setEnglishCompletedLessons([]);
     setPortalView("curriculum");
     await sessionQuery.refetch();
     // The gate renders from `signedOut`; no full reload is needed. Keep the URL
@@ -457,9 +537,11 @@ export default function StudentPortal() {
   const chooseTrack = (nextTrack: Track) => {
     const pool = isScratch
       ? allScratchLessons
-      : isGrade10
-        ? allGrade10Lessons
-        : allPythonLessons;
+      : isEnglishTrack
+        ? allGrade10SchoolEnglishLessons
+        : isGrade10
+          ? allGrade10Lessons
+          : allPythonLessons;
     const corePool = pool.filter(lesson => lesson.kind === "core");
     const problemPool = pool.filter(lesson => lesson.kind === "problem");
     const targetPool = nextTrack === "core" ? corePool : problemPool;
@@ -474,24 +556,38 @@ export default function StudentPortal() {
     setQuizSubmitted(false);
   };
   const chooseGrade10Track = (nextTrack: Grade10Track) => {
+    if (nextTrack === grade10Track) return;
     setGrade10Track(nextTrack);
-    if (
-      nextTrack === "platform" &&
-      !allGrade10PlatformLessons.some(lesson => lesson.id === platformLessonId)
-    ) {
-      setPlatformLessonId(allGrade10PlatformLessons[0]!.id);
-    }
-  };
-  const choosePhase = (phaseId: number) => {
-    if (isGrade10 && phaseId === QUESTION_BANK_PHASE.id && !grade10LessonsDone) {
-      toast.error("أكمل جميع الدروس أولًا لفتح قسم الأسئلة");
+    if (nextTrack === "platform") {
+      if (
+        !allGrade10PlatformLessons.some(
+          lesson => lesson.id === platformLessonId,
+        )
+      ) {
+        setPlatformLessonId(allGrade10PlatformLessons[0]!.id);
+      }
       return;
     }
+    if (nextTrack === "school") {
+      setTrack("core");
+      setActivePhase(1);
+      setActiveLessonId(allGrade10Lessons[0]!.id);
+    } else if (nextTrack === "english") {
+      setTrack("core");
+      setActivePhase(1);
+      setActiveLessonId(allGrade10SchoolEnglishLessons[0]!.id);
+    }
+    setQuizAnswers({});
+    setQuizSubmitted(false);
+  };
+  const choosePhase = (phaseId: number) => {
     const pool = isScratch
       ? allScratchLessons
-      : isGrade10
-        ? allGrade10Lessons
-        : allPythonLessons;
+      : isEnglishTrack
+        ? allGrade10SchoolEnglishLessons
+        : isGrade10
+          ? allGrade10Lessons
+          : allPythonLessons;
     // Only the Python course splits into a second track for the later phases.
     const nextTrack: Track =
       !isScratch && !isGrade10 && phaseId >= 4 ? "problem" : "core";
@@ -550,6 +646,20 @@ export default function StudentPortal() {
     }
   };
   const toggleComplete = () => toggleLessonCompletion(selectedLesson.id);
+  const toggleEnglishLessonCompletion = (lessonId: string) => {
+    const isDone = validEnglishCompletedLessons.includes(lessonId);
+    const next = isDone
+      ? validEnglishCompletedLessons.filter(id => id !== lessonId)
+      : [...validEnglishCompletedLessons, lessonId];
+    setEnglishCompletedLessons(next);
+    const storage = typeof window !== "undefined" ? window.localStorage : null;
+    saveGrade10EnglishLessons(storage, student?.accessCode, next);
+    toast.success(
+      isDone
+        ? "Lesson marked as not completed."
+        : "Well done! Lesson completed.",
+    );
+  };
 
   return (
     <div
@@ -702,7 +812,10 @@ export default function StudentPortal() {
               <div className="text-sm font-semibold text-primary">
                 {text.welcome}، <bdi>{student.name}</bdi>
               </div>
-              <h1 className="mt-3 break-words text-4xl font-bold tracking-tight md:text-6xl">
+              <h1
+                dir={isEnglishTrack ? "ltr" : undefined}
+                className="mt-3 break-words text-4xl font-bold tracking-tight md:text-6xl"
+              >
                 {journey}
               </h1>
             </div>
@@ -813,6 +926,9 @@ export default function StudentPortal() {
                     platformCompleted={completedPlatformLessonCount(
                       completedLessons,
                     )}
+                    englishCompleted={completedEnglishLessonCount(
+                      validEnglishCompletedLessons,
+                    )}
                     onChoose={chooseGrade10Track}
                   />
                 </div>
@@ -824,6 +940,9 @@ export default function StudentPortal() {
                   schoolCompleted={validCompletedLessons.length}
                   platformCompleted={completedPlatformLessonCount(
                     completedLessons,
+                  )}
+                  englishCompleted={completedEnglishLessonCount(
+                    validEnglishCompletedLessons,
                   )}
                 />
               )}
@@ -843,19 +962,33 @@ export default function StudentPortal() {
                   />
                 </div>
               )}
-              {(!isGrade10 || grade10Track === "school") && (
-              <div id="python-course" className="scroll-mt-6">
+              {(!isGrade10 || grade10Track === "school" || isEnglishTrack) && (
+              <div
+                id="python-course"
+                dir={isGrade10 ? contentDir : undefined}
+                lang={isGrade10 ? contentLang : undefined}
+                data-grade10-school-track={
+                  isGrade10 ? (isEnglishTrack ? "english" : "school") : undefined
+                }
+                className="scroll-mt-6"
+              >
                 <div className="grid gap-4">
                   <Card className="overflow-hidden rounded-[2rem] border-primary/20 bg-gradient-to-br from-primary/15 via-card to-card">
                     <CardContent className="p-6 md:p-8">
                       <div className="flex items-start justify-between gap-4">
                         <div>
                           <h2 className="text-2xl font-bold sm:text-3xl">
-                            {isGrade10 ? "خريطة المنهج" : text.curriculum}
+                            {isGrade10
+                              ? isEnglishTrack
+                                ? "Curriculum Map"
+                                : "خريطة المنهج"
+                              : text.curriculum}
                           </h2>
                           <p className="mt-2 max-w-xl text-sm text-muted-foreground sm:text-base">
                             {isGrade10
-                              ? "أولى بكالوريا — البرمجة والذكاء الاصطناعي: مراجعة شاملة للفصل الدراسي الأول بشرح مبسّط ونصوص الكتاب للحفظ."
+                              ? isEnglishTrack
+                                ? "Grade 10 — Programming and Artificial Intelligence: a complete first-term review with simplified explanations and textbook wording to memorize."
+                                : "أولى بكالوريا — البرمجة والذكاء الاصطناعي: مراجعة شاملة للفصل الدراسي الأول بشرح مبسّط ونصوص الكتاب للحفظ."
                               : isScratch
                                 ? "رحلة أربعة أشهر عبر الألعاب، من أول خطوة إلى التحدي الأخير."
                                 : "رحلة خمسة أشهر من الأساسيات إلى حل المشكلات."}
@@ -880,7 +1013,13 @@ export default function StudentPortal() {
                         )}
                       </div>
                       <div className="mt-7 flex items-center justify-between text-sm sm:text-base">
-                        <span>{isGrade10 ? "تقدمك" : text.progress}</span>
+                        <span>
+                          {isGrade10
+                            ? isEnglishTrack
+                              ? "Your progress"
+                              : "تقدمك"
+                            : text.progress}
+                        </span>
                         <b>{completionPercent}%</b>
                       </div>
                       <Progress
@@ -888,7 +1027,9 @@ export default function StudentPortal() {
                         className="mt-2 h-3"
                       />
                       <p className="mt-2 text-[13px] leading-6 text-muted-foreground">
-                        شريط التقدم محفوظ في حسابك على الخادم ويُحدَّث تلقائيًا، وليس تقييمًا من المدرّب. التقدم الرسمي يظهر في «أدائي».
+                        {isGrade10 && isEnglishTrack
+                          ? "Your lesson progress is saved on this device under your access code. It is not an instructor assessment."
+                          : "شريط التقدم محفوظ في حسابك على الخادم ويُحدَّث تلقائيًا، وليس تقييمًا من المدرّب. التقدم الرسمي يظهر في «أدائي»."}
                       </p>
                       {!isGrade10 && (
                         <CertificateClaim
@@ -907,52 +1048,48 @@ export default function StudentPortal() {
                         <div className="flex items-center gap-2 text-sm font-semibold sm:text-base">
                           <Map className="h-4 w-4 text-primary" />
                           {isGrade10
-                            ? "خريطة المراحل"
+                            ? isEnglishTrack
+                              ? "Curriculum Map"
+                              : "خريطة المراحل"
                             : isScratch
                               ? "خريطة الأربعة أشهر"
                               : text.roadmap}
                         </div>
                         <span className="text-xs text-muted-foreground sm:text-sm">
                           {isGrade10
-                            ? `${grade10Phases.length} وحدات + بنك أسئلة`
+                            ? isEnglishTrack
+                              ? `${grade10EnglishPhases.length} units + question bank`
+                              : `${grade10Phases.length} وحدات + بنك أسئلة`
                             : `${phases.length} مراحل`}
                         </span>
                       </div>
                       <div className="space-y-2">
                         {phases.map(item => {
-                          const questionsLocked =
-                            isGrade10 &&
-                            item.id === QUESTION_BANK_PHASE.id &&
-                            !grade10LessonsDone;
+                          const isQuestionBankPhase =
+                            isGrade10 && item.id === questionBankPhase.id;
                           return (
                             <button
                               key={item.id}
                               type="button"
-                              disabled={questionsLocked}
-                              aria-disabled={questionsLocked || undefined}
-                              title={
-                                questionsLocked
-                                  ? "أكمل جميع الدروس أولًا لفتح قسم الأسئلة"
-                                  : undefined
-                              }
+                              data-grade10-phase-id={item.id}
                               onClick={() => choosePhase(item.id)}
-                              className={`w-full rounded-xl border p-3 text-start transition ${questionsLocked ? "cursor-not-allowed border-border/50 opacity-70" : activePhase === item.id ? "border-primary bg-primary/10" : "border-border/70 hover:border-primary/40"}`}
+                              className={`w-full rounded-xl border p-3 text-start transition ${activePhase === item.id ? "border-primary bg-primary/10" : "border-border/70 hover:border-primary/40"}`}
                             >
                               <div className="flex items-center justify-between">
                                 <span className="text-xs text-muted-foreground sm:text-sm">
                                   {isGrade10
-                                    ? item.id === QUESTION_BANK_PHASE.id
-                                      ? "الأسئلة"
-                                      : `الوحدة ${("textbookUnit" in item ? item.textbookUnit : null) ?? item.id}`
+                                    ? isEnglishTrack
+                                      ? isQuestionBankPhase
+                                        ? "Question Bank"
+                                        : `Unit ${("textbookUnit" in item ? item.textbookUnit : null) ?? item.id}`
+                                      : isQuestionBankPhase
+                                        ? "الأسئلة"
+                                        : `الوحدة ${("textbookUnit" in item ? item.textbookUnit : null) ?? item.id}`
                                     : `الشهر ${item.month}`}
                                 </span>
-                                {questionsLocked ? (
-                                  <LockKeyhole className="h-3.5 w-3.5 text-muted-foreground" />
-                                ) : (
-                                  <span
-                                    className={`h-2 w-2 rounded-full bg-gradient-to-r ${item.color}`}
-                                  />
-                                )}
+                                <span
+                                  className={`h-2 w-2 rounded-full bg-gradient-to-r ${item.color}`}
+                                />
                               </div>
                               <div
                                 dir={contentDir}
@@ -961,8 +1098,8 @@ export default function StudentPortal() {
                                 {item.en}
                               </div>
                               <div className="mt-1 text-xs text-muted-foreground sm:text-sm">
-                                {questionsLocked ? (
-                                  `أكمل الدروس (${validCompletedLessons.length}/${allGrade10Lessons.length}) لفتح الأسئلة`
+                                {isEnglishTrack ? (
+                                  item.meta
                                 ) : (
                                   <ArabicPhaseMeta meta={item.meta} />
                                 )}
@@ -975,16 +1112,18 @@ export default function StudentPortal() {
                     {bankMode ? (
                       <div className="rounded-2xl border border-border bg-card p-4">
                         <div className="mb-3 text-sm font-semibold sm:text-base">
-                          بنك التقييمات والتدريب
+                          {isEnglishTrack
+                            ? "Question Bank & Practice"
+                            : "بنك التقييمات والتدريب"}
                         </div>
                         <div className="space-y-2">
-                          {questionBank.map(group => {
+                          {grade10QuestionBankGroups.map(group => {
                             const groupQuestions = group.parts.flatMap(
                               part => part.questions,
                             );
                             const groupProgress = summarizeGrade10Progress(
                               groupQuestions,
-                              grade10Progress.state.records,
+                              activeGrade10Progress.state.records,
                             );
                             return (
                               <button
@@ -1001,7 +1140,9 @@ export default function StudentPortal() {
                                 </div>
                                 <div className="mt-1 flex flex-wrap justify-between gap-2 text-xs text-muted-foreground">
                                   <span>
-                                    {`${group.parts.length} أجزاء · ${groupQuestions.length} سؤالًا`}
+                                    {isEnglishTrack
+                                      ? `${group.parts.length} parts · ${groupQuestions.length} questions`
+                                      : `${group.parts.length} أجزاء · ${groupQuestions.length} سؤالًا`}
                                   </span>
                                   <span>{`${groupProgress.answered}/${groupProgress.total} · ${groupProgress.percent}%`}</span>
                                 </div>
@@ -1017,11 +1158,15 @@ export default function StudentPortal() {
                             className={`w-full rounded-xl border p-3 text-start transition ${activeBankWeek === 0 ? "border-primary bg-primary/10 shadow-sm" : "border-border/70 hover:border-primary/40"}`}
                           >
                             <div className="text-sm font-bold leading-6">
-                              تدريب إضافي سريع — سؤال لكل درس
+                              {isEnglishTrack
+                                ? "Quick extra practice — one question per lesson"
+                                : "تدريب إضافي سريع — سؤال لكل درس"}
                             </div>
                             <div className="mt-1 flex flex-wrap justify-between gap-2 text-xs text-muted-foreground">
                               <span>
-                                {`${quickProgress.total} سؤالًا`}
+                                {isEnglishTrack
+                                  ? `${quickProgress.total} questions`
+                                  : `${quickProgress.total} سؤالًا`}
                               </span>
                               <span>{`${quickProgress.answered}/${quickProgress.total} · ${quickProgress.percent}%`}</span>
                             </div>
@@ -1031,13 +1176,16 @@ export default function StudentPortal() {
                     ) : (
                     <div className="rounded-2xl border border-border bg-card p-4">
                       <div className="mb-3 text-sm font-semibold sm:text-base">
-                        {`${text.phase} ${activePhase}`}
+                        {isEnglishTrack
+                          ? `Phase ${activePhase}`
+                          : `${text.phase} ${activePhase}`}
                       </div>
                       <div className="space-y-2">
                         {visibleLessons.map(lesson => (
                           <button
                             key={lesson.id}
                             type="button"
+                            data-grade10-lesson-button={lesson.id}
                             aria-current={
                               selectedLesson.id === lesson.id
                                 ? "page"
@@ -1054,7 +1202,13 @@ export default function StudentPortal() {
                               ) : (
                                 <LessonMini
                                   logo={isGrade10 ? GRADE10_HERO : PYTHON_LOGO}
-                                  alt={isGrade10 ? "أولى بكالوريا" : "Python"}
+                                  alt={
+                                    isGrade10
+                                      ? isEnglishTrack
+                                        ? "Grade 10 — English"
+                                        : "أولى بكالوريا"
+                                      : "Python"
+                                  }
                                 />
                               )}
                               <div className="min-w-0 flex-1">
@@ -1063,7 +1217,7 @@ export default function StudentPortal() {
                                     {String(lesson.number).padStart(2, "0")}
                                   </span>
                                   <CheckCircle2
-                                    className={`h-4 w-4 shrink-0 ${completedLessons.includes(lesson.id) ? "text-emerald-500" : "text-muted-foreground"}`}
+                                    className={`h-4 w-4 shrink-0 ${activeCompletedSet.has(lesson.id) ? "text-emerald-500" : "text-muted-foreground"}`}
                                   />
                                 </div>
                                 <div
@@ -1102,7 +1256,9 @@ export default function StudentPortal() {
                           <div className="flex flex-wrap items-center gap-2">
                             <Badge variant="secondary" className="rounded-full">
                               {isGrade10
-                                ? "أولى بكالوريا"
+                                ? isEnglishTrack
+                                  ? "School Curriculum — English"
+                                  : "أولى بكالوريا"
                                 : selectedLesson.kind === "problem"
                                   ? "حل المشكلات"
                                   : isScratch
@@ -1114,11 +1270,13 @@ export default function StudentPortal() {
                               className="rounded-full"
                             >
                               {isGrade10
-                                ? `الوحدة ${selectedGrade10Lesson?.textbookUnit ?? selectedLesson.phase}`
+                                ? isEnglishTrack
+                                  ? `Unit ${selectedGrade10Lesson?.textbookUnit ?? selectedLesson.phase}`
+                                  : `الوحدة ${selectedGrade10Lesson?.textbookUnit ?? selectedLesson.phase}`
                                 : `الشهر ${selectedLesson.month}`}
                             </Badge>
                             <Badge variant="outline" className="rounded-full">
-                              {text.lesson}{" "}
+                              {isEnglishTrack ? "Lesson" : text.lesson}{" "}
                               <bdi dir="ltr" className="inline-block">
                                 {selectedLesson.number} / {curriculumLessons.length}
                               </bdi>
@@ -1136,7 +1294,7 @@ export default function StudentPortal() {
                             <>
                               {selectedGrade10Lesson.idea ? (
                                 <p
-                                  dir="rtl"
+                                  dir={contentDir}
                                   className="mt-3 max-w-4xl whitespace-pre-line text-start text-base leading-7 text-muted-foreground sm:text-lg sm:leading-8"
                                 >
                                   {renderGrade10Inline(selectedGrade10Lesson.idea)}
@@ -1144,8 +1302,10 @@ export default function StudentPortal() {
                               ) : null}
                               <div className="mt-3 inline-flex max-w-full items-center gap-2 rounded-full border border-border/70 bg-background/60 px-3 py-1.5 text-xs font-medium text-muted-foreground sm:text-sm">
                                 <BookOpen className="h-3.5 w-3.5 shrink-0" />
-                                <span dir="rtl" className="break-words">
-                                  مرجع الكتاب:{" "}
+                                <span dir={contentDir} className="break-words">
+                                  {isEnglishTrack
+                                    ? "Book reference: "
+                                    : "مرجع الكتاب: "}
                                   {sanitizeGrade10DisplayText(
                                     selectedGrade10Lesson.reference,
                                   )}
@@ -1172,7 +1332,9 @@ export default function StudentPortal() {
                               isScratch
                                 ? {}
                                 : isGrade10
-                                  ? GRADE10_PHASES
+                                  ? isEnglishTrack
+                                    ? GRADE10_ENGLISH_PHASES
+                                    : GRADE10_PHASES
                                   : PYTHON_PHASES
                             }
                             logo={
@@ -1188,12 +1350,26 @@ export default function StudentPortal() {
                               ) : undefined
                             }
                             alt={
-                              isScratch ? "Scratch" : isGrade10 ? "أولى بكالوريا" : "Python"
+                              isScratch
+                                ? "Scratch"
+                                : isGrade10
+                                  ? isEnglishTrack
+                                    ? "Grade 10 — School Curriculum English"
+                                    : "أولى بكالوريا"
+                                  : "Python"
                             }
                             labels={{
-                              session: isGrade10 ? "الدرس" : "الجلسة",
-                              month: isGrade10 ? "الوحدة" : "الشهر",
-                              phase: "المرحلة",
+                              session: isGrade10
+                                ? isEnglishTrack
+                                  ? "Lesson"
+                                  : "الدرس"
+                                : "الجلسة",
+                              month: isGrade10
+                                ? isEnglishTrack
+                                  ? "Unit"
+                                  : "الوحدة"
+                                : "الشهر",
+                              phase: isEnglishTrack ? "Phase" : "المرحلة",
                             }}
                           />
                         </div>
@@ -1202,6 +1378,7 @@ export default function StudentPortal() {
                             <Grade10LessonContent
                               key={selectedGrade10Lesson.id}
                               lesson={selectedGrade10Lesson}
+                              locale={isEnglishTrack ? "en" : "ar"}
                             />
                           ) : (
                           selectedLesson.sections.map((section, index) => {
@@ -1691,19 +1868,31 @@ export default function StudentPortal() {
                           )}
                           <Button
                             type="button"
+                            data-grade10-complete-lesson
                             className="h-14 w-full rounded-2xl text-base"
                             variant={
-                              completedLessons.includes(selectedLesson.id)
+                              activeCompletedSet.has(selectedLesson.id)
                                 ? "outline"
                                 : "default"
                             }
-                            onClick={toggleComplete}
-                            disabled={completeLesson.isPending}
+                            onClick={
+                              isEnglishTrack
+                                ? () =>
+                                    toggleEnglishLessonCompletion(
+                                      selectedLesson.id,
+                                    )
+                                : toggleComplete
+                            }
+                            disabled={!isEnglishTrack && completeLesson.isPending}
                           >
                             <CheckCircle2 className="me-2 h-5 w-5" />
-                            {completedLessons.includes(selectedLesson.id)
-                              ? "تمت هذه الجلسة"
-                              : text.complete}
+                            {activeCompletedSet.has(selectedLesson.id)
+                              ? isEnglishTrack
+                                ? "Lesson completed"
+                                : "تمت هذه الجلسة"
+                              : isEnglishTrack
+                                ? "Mark lesson complete"
+                                : text.complete}
                           </Button>
                         </div>
                       </CardContent>
@@ -1711,47 +1900,66 @@ export default function StudentPortal() {
                   </section>
                   )}
                   {bankMode && (
-                  <section className="min-w-0">
+                  <section
+                    className="min-w-0"
+                    data-grade10-question-bank={
+                      activeQuick ? "quick" : (activeBank?.id ?? "")
+                    }
+                  >
                     <Card className="overflow-hidden rounded-[2rem] border-0 bg-gradient-to-br from-slate-400/15 via-card to-card">
                       <CardContent className="p-0">
                         <div className="border-b border-white/10 bg-card/70 p-7 backdrop-blur md:p-9">
                           <div className="flex flex-wrap items-center gap-2">
                             <Badge variant="secondary" className="rounded-full">
-                              الأسئلة
+                              {isEnglishTrack ? "Questions" : "الأسئلة"}
                             </Badge>
                             <Badge variant="outline" className="rounded-full">
-                              {activeQuick
-                                ? "تدريب إضافي سريع"
-                                : "بنك التقييمات الأسبوعية"}
+                              {isEnglishTrack
+                                ? activeQuick
+                                  ? "Quick extra practice"
+                                  : "Weekly assessment bank"
+                                : activeQuick
+                                  ? "تدريب إضافي سريع"
+                                  : "بنك التقييمات الأسبوعية"}
                             </Badge>
                             <Badge variant="outline" className="rounded-full">
-                              271 سؤالًا إجمالًا
+                              {isEnglishTrack
+                                ? `${grade10TotalQuestionCount} questions total`
+                                : `${grade10TotalQuestionCount} سؤالًا إجمالًا`}
                             </Badge>
                           </div>
                           <h2 className="mt-5 break-words text-2xl font-bold sm:text-3xl">
                             {activeQuick
-                              ? "تدريب إضافي سريع — سؤال لكل درس"
+                              ? isEnglishTrack
+                                ? "Quick extra practice — one question per lesson"
+                                : "تدريب إضافي سريع — سؤال لكل درس"
                               : activeBank
                                 ? sanitizeGrade10DisplayText(activeBank.title)
                                 : null}
                           </h2>
                           <p className="mt-3 text-sm leading-7 text-muted-foreground sm:text-base">
-                            اختر إجابة ثم اضغط «تأكيد الإجابة»؛ ستظهر النتيجة
-                            والتعليل ومرجع الكتاب، ويمكنك «حاول مرة أخرى» دون
-                            حذف محاولاتك المسجلة.
+                            {isEnglishTrack
+                              ? "Choose an answer then press “Confirm answer”; the result, explanation, and book reference appear, and you can press “Try again” without deleting your recorded attempts."
+                              : "اختر إجابة ثم اضغط «تأكيد الإجابة»؛ ستظهر النتيجة والتعليل ومرجع الكتاب، ويمكنك «حاول مرة أخرى» دون حذف محاولاتك المسجلة."}
                           </p>
                           <div
-                            dir="rtl"
+                            dir={contentDir}
                             className="mt-5 rounded-2xl border border-border/70 bg-background/60 p-4"
                           >
                             <div className="flex flex-wrap items-center justify-between gap-2 text-sm font-semibold">
                               <span>
-                                {activeQuick
-                                  ? "تقدم التدريب الإضافي السريع"
-                                  : "تقدم هذا الأسبوع"}
+                                {isEnglishTrack
+                                  ? activeQuick
+                                    ? "Quick practice progress"
+                                    : "This week's progress"
+                                  : activeQuick
+                                    ? "تقدم التدريب الإضافي السريع"
+                                    : "تقدم هذا الأسبوع"}
                               </span>
                               <span className="text-xs text-muted-foreground sm:text-sm">
-                                {`أجبت ${activeWeekProgress.answered} من ${activeWeekProgress.total} · الصحيح ${activeWeekProgress.correct} · ${activeWeekProgress.percent}%`}
+                                {isEnglishTrack
+                                  ? `Answered ${activeWeekProgress.answered} of ${activeWeekProgress.total} · Correct ${activeWeekProgress.correct} · ${activeWeekProgress.percent}%`
+                                  : `أجبت ${activeWeekProgress.answered} من ${activeWeekProgress.total} · الصحيح ${activeWeekProgress.correct} · ${activeWeekProgress.percent}%`}
                               </span>
                             </div>
                             <Progress
@@ -1763,14 +1971,15 @@ export default function StudentPortal() {
                         <div className="space-y-4 p-7 md:p-9">
                           {activeQuick ? (
                             <div className="space-y-4">
-                              {quickTrainingQuestions.map((item, quickIndex) => (
+                              {grade10QuickTraining.map((item, quickIndex) => (
                                 <Grade10QuestionCard
                                   key={item.id}
                                   question={item}
                                   headingIndex={quickIndex + 1}
-                                  record={grade10Progress.state.records[item.id]}
+                                  record={activeGrade10Progress.state.records[item.id]}
+                                  locale={isEnglishTrack ? "en" : "ar"}
                                   onConfirm={selectedIndex =>
-                                    grade10Progress.recordAttempt(
+                                    activeGrade10Progress.recordAttempt(
                                       item.id,
                                       selectedIndex,
                                       selectedIndex === item.answer,
@@ -1808,7 +2017,9 @@ export default function StudentPortal() {
                                     </div>
                                     <span className="flex shrink-0 items-center gap-3">
                                       <span className="text-xs text-muted-foreground">
-                                        {`${part.questions.length} سؤالًا`}
+                                        {isEnglishTrack
+                                          ? `${part.questions.length} questions`
+                                          : `${part.questions.length} سؤالًا`}
                                       </span>
                                       {open ? (
                                         <ChevronUp className="h-5 w-5 text-muted-foreground" />
@@ -1825,9 +2036,10 @@ export default function StudentPortal() {
                                             key={item.id}
                                             question={item}
                                             headingIndex={questionIndex + 1}
-                                            record={grade10Progress.state.records[item.id]}
+                                            record={activeGrade10Progress.state.records[item.id]}
+                                            locale={isEnglishTrack ? "en" : "ar"}
                                             onConfirm={selectedIndex =>
-                                              grade10Progress.recordAttempt(
+                                              activeGrade10Progress.recordAttempt(
                                                 item.id,
                                                 selectedIndex,
                                                 selectedIndex === item.answer,
@@ -1843,8 +2055,9 @@ export default function StudentPortal() {
                             })
                           ) : null}
                           <p className="rounded-2xl border border-dashed border-border p-4 text-center text-xs leading-6 text-muted-foreground">
-                            مرجع الكتاب: الفصل الدراسي الأول — 253 بندًا في بنك
-                            التقييمات الأسبوعية + 18 سؤالًا في التدريب السريع.
+                            {isEnglishTrack
+                              ? "Book reference: First term — 253 items in the weekly assessment bank + 18 questions in quick training."
+                              : "مرجع الكتاب: الفصل الدراسي الأول — 253 بندًا في بنك التقييمات الأسبوعية + 18 سؤالًا في التدريب السريع."}
                           </p>
                         </div>
                       </CardContent>
