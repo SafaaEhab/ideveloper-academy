@@ -33,6 +33,19 @@ const dbMocks = vi.hoisted(() => ({
   updateAssignment: vi.fn(async () => undefined),
   getSubmissionWithAssignment: vi.fn(async () => undefined),
   gradeAssignmentSubmission: vi.fn(async () => undefined),
+  normalizeGroupIds: (ids: (number | null | undefined)[] | null | undefined) =>
+    Array.from(new Set((ids ?? []).filter((id): id is number => typeof id === "number" && id > 0))),
+  replaceStudentGroups: vi.fn(async () => []),
+  findInstructorSessionConflicts: vi.fn(async () => [] as {
+    instructorId: number;
+    instructorName: string;
+    groupId: number;
+    groupName: string;
+    dayOfWeek: number;
+    startTime: string;
+    endTime: string;
+    sessionId: number;
+  }[]),
 }));
 
 vi.mock("./db", () => dbMocks);
@@ -284,6 +297,33 @@ describe("admin instructor management", () => {
     );
   });
 
+  it("creates and updates an instructor without the removed phone/subject fields", async () => {
+    dbMocks.getInstructor.mockResolvedValue(activeProfile);
+    const asAdmin = appRouter.createCaller(contextFor(adminUser));
+    await expect(
+      asAdmin.admin.createInstructor({
+        name: "Ms Salma",
+        email: "salma@academy.test",
+        password: "longenough8",
+      }),
+    ).resolves.toMatchObject({ success: true, id: 42 });
+    expect(dbMocks.createInstructorAccount).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "Ms Salma", email: "salma@academy.test" }),
+    );
+    await expect(
+      asAdmin.admin.updateInstructor({
+        id: 9,
+        name: "Ms Salma",
+        email: "salma@academy.test",
+        password: "",
+        active: true,
+      }),
+    ).resolves.toEqual({ success: true });
+    const updatePayload = dbMocks.updateInstructorById.mock.calls.at(-1)?.[1] as Record<string, unknown>;
+    expect(updatePayload).not.toHaveProperty("phone");
+    expect(updatePayload).not.toHaveProperty("title");
+  });
+
   it("deactivating or deleting only needs their id", async () => {
     const asAdmin = appRouter.createCaller(contextFor(adminUser));
     await expect(asAdmin.admin.updateInstructor({ id: 9, name: "Ms Salma", email: "salma@academy.test", password: "brand-new-8", active: false })).resolves.toEqual({ success: true });
@@ -378,6 +418,120 @@ describe("timetable instructor assignment", () => {
       }),
     ).resolves.toMatchObject({ success: true });
     expect(dbMocks.getInstructor).not.toHaveBeenCalled();
+  });
+
+  it("warns before saving when the same instructor overlaps another group, then allows confirmation", async () => {
+    dbMocks.getInstructor.mockResolvedValue(activeProfile);
+    dbMocks.findInstructorSessionConflicts.mockResolvedValue([
+      {
+        instructorId: 9,
+        instructorName: "Ms Salma",
+        groupId: 7,
+        groupName: "Web B",
+        dayOfWeek: 6,
+        startTime: "18:00",
+        endTime: "19:30",
+        sessionId: 12,
+      },
+    ]);
+    const asAdmin = appRouter.createCaller(contextFor(adminUser));
+    const payload = {
+      groupId: 5,
+      instructorId: 9,
+      dayOfWeek: 6,
+      startTime: "17:00",
+      endTime: "18:30",
+    };
+    const blocked = await asAdmin.admin.createGroupSession(payload);
+    expect(blocked).toMatchObject({
+      success: false,
+      conflicts: [
+        expect.objectContaining({
+          instructorName: "Ms Salma",
+          groupName: "Web B",
+          dayOfWeek: 6,
+          startTime: "18:00",
+          endTime: "19:30",
+        }),
+      ],
+    });
+    expect(dbMocks.insertGroupSession).not.toHaveBeenCalled();
+
+    await expect(
+      asAdmin.admin.createGroupSession({ ...payload, confirmConflict: true }),
+    ).resolves.toMatchObject({ success: true, id: 1 });
+    expect(dbMocks.insertGroupSession).toHaveBeenCalledTimes(1);
+  });
+
+  it("excludes the group being edited and lets the admin go back or confirm", async () => {
+    dbMocks.getInstructor.mockResolvedValue(activeProfile);
+    dbMocks.findInstructorSessionConflicts.mockResolvedValueOnce([
+      {
+        instructorId: 9,
+        instructorName: "Ms Salma",
+        groupId: 7,
+        groupName: "Web B",
+        dayOfWeek: 6,
+        startTime: "17:30",
+        endTime: "18:30",
+        sessionId: 12,
+      },
+    ]);
+    const asAdmin = appRouter.createCaller(contextFor(adminUser));
+    const payload = {
+      id: 3,
+      groupId: 5,
+      instructorId: 9,
+      dayOfWeek: 6,
+      startTime: "17:00",
+      endTime: "18:30",
+    };
+    const blocked = await asAdmin.admin.updateGroupSession(payload);
+    expect(blocked).toMatchObject({ success: false });
+    expect(dbMocks.findInstructorSessionConflicts).toHaveBeenLastCalledWith(
+      expect.objectContaining({ excludeSessionId: 3, groupId: 5 }),
+    );
+    expect(dbMocks.updateGroupSession).not.toHaveBeenCalled();
+
+    await expect(
+      asAdmin.admin.updateGroupSession({ ...payload, confirmConflict: true }),
+    ).resolves.toEqual({ success: true });
+    expect(dbMocks.updateGroupSession).toHaveBeenCalledWith(
+      3,
+      expect.objectContaining({ instructorId: 9 }),
+    );
+  });
+
+  it("does not warn for concurrent groups with different instructors or after confirm", async () => {
+    dbMocks.getInstructor.mockResolvedValue(activeProfile);
+    dbMocks.findInstructorSessionConflicts.mockResolvedValue([]);
+    const asAdmin = appRouter.createCaller(contextFor(adminUser));
+    await expect(
+      asAdmin.admin.createGroupSession({
+        groupId: 8,
+        instructorId: 9,
+        dayOfWeek: 6,
+        startTime: "17:00",
+        endTime: "18:30",
+      }),
+    ).resolves.toMatchObject({ success: true });
+    expect(dbMocks.insertGroupSession).toHaveBeenCalledTimes(1);
+  });
+
+  it("preserves the legacy room value when an update omits it", async () => {
+    dbMocks.getInstructor.mockResolvedValue(activeProfile);
+    dbMocks.findInstructorSessionConflicts.mockResolvedValue([]);
+    const asAdmin = appRouter.createCaller(contextFor(adminUser));
+    await asAdmin.admin.updateGroupSession({
+      id: 3,
+      groupId: 5,
+      instructorId: 9,
+      dayOfWeek: 6,
+      startTime: "17:00",
+      endTime: "18:30",
+    });
+    const values = dbMocks.updateGroupSession.mock.calls.at(-1)?.[1] as Record<string, unknown>;
+    expect(values).not.toHaveProperty("location");
   });
 });
 

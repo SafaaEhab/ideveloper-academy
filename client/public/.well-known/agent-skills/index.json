@@ -4,7 +4,7 @@
     {
       "name": "ideveloper-course-discovery",
       "type": "skill-md",
-      "description": "Discover iDeveloper Academy courses, current availability, and the correct public booking or waiting-list action.",
+      "description": "Discover iDeveloper Academy courses, current availability, and the public 'اشترك الآن' registration action with the chosen course preselected.",
       "url": "https://ideveloper-academy.vercel.app/.well-known/agent-skills/course-discovery/SKILL.md",
       "digest": "sha256:713cbfc782e7311365e90444a03648f6f7622ed77ac020be549f55c7ac115bc8"
     },

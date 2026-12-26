@@ -59,6 +59,7 @@ import {
   buildOccurrences,
   colorFor,
   findConflicts,
+  findInstructorScheduleConflicts,
   formatDurationAr,
   formatTimeAr,
   formatTimeRangeAr,
@@ -101,10 +102,20 @@ type EditorForm = {
   dayOfWeek: number;
   startTime: string;
   endTime: string;
-  location: string;
   notes: string;
   /** Metadata that lives on the group row, not the session slot. */
   whatsappUrl: string;
+};
+
+type ConflictNotice = {
+  conflicts: {
+    instructorName: string;
+    groupName: string;
+    dayOfWeek: number;
+    startTime: string;
+    endTime: string;
+  }[];
+  onConfirm: () => void;
 };
 
 type EditorState = {
@@ -121,7 +132,6 @@ const emptyForm: EditorForm = {
   dayOfWeek: 6,
   startTime: "17:00",
   endTime: "18:30",
-  location: "",
   notes: "",
   whatsappUrl: "",
 };
@@ -153,6 +163,7 @@ export default function ScheduleCalendar() {
   const [importing, setImporting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [groupToDelete, setGroupToDelete] = useState<{ id: number; name: string } | null>(null);
+  const [conflictNotice, setConflictNotice] = useState<ConflictNotice | null>(null);
 
   const sessions = trpc.admin.groupSessions.useQuery(undefined, { retry: false, refetchInterval: LIVE_REFETCH_INTERVAL });
   const groups = trpc.admin.groups.useQuery(undefined, { retry: false, refetchInterval: LIVE_REFETCH_INTERVAL });
@@ -258,7 +269,8 @@ export default function ScheduleCalendar() {
   });
 
   const createSession = trpc.admin.createGroupSession.useMutation({
-    onSuccess: () => {
+    onSuccess: result => {
+      if ("conflicts" in result && result.conflicts?.length) return;
       toast.success("تمت إضافة الحصة إلى الجدول");
       setEditor(null);
       refresh();
@@ -267,7 +279,8 @@ export default function ScheduleCalendar() {
   });
 
   const updateSession = trpc.admin.updateGroupSession.useMutation({
-    onSuccess: () => {
+    onSuccess: result => {
+      if ("conflicts" in result && result.conflicts?.length) return;
       toast.success("تم تحديث الجدول");
       setEditor(null);
       setPendingMove(null);
@@ -362,7 +375,6 @@ export default function ScheduleCalendar() {
         dayOfWeek: series ? series.dayOfWeek : occurrence.dayOfWeek,
         startTime: occurrence.startTime,
         endTime: occurrence.endTime,
-        location: series?.location ?? "",
         notes: series?.notes ?? "",
         whatsappUrl: matchingGroup?.whatsappUrl ?? "",
       },
@@ -385,13 +397,42 @@ export default function ScheduleCalendar() {
         dayOfWeek: form.dayOfWeek,
         startTime: form.startTime,
         endTime: form.endTime,
-        location: form.location,
         notes: form.notes,
       },
     };
   }
 
-  async function saveEditor() {
+  function showConflictNotice(
+    clashes: {
+      instructorName?: string | null;
+      groupName: string;
+      dayOfWeek: number;
+      startTime: string;
+      endTime: string;
+    }[],
+    fallbackInstructorName: string,
+    onConfirm: () => void,
+  ) {
+    const seen = new Set<string>();
+    const conflicts: ConflictNotice["conflicts"] = [];
+    for (const clash of clashes) {
+      const key = `${clash.groupName}|${clash.dayOfWeek}|${clash.startTime}|${clash.endTime}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      conflicts.push({
+        instructorName: clash.instructorName || fallbackInstructorName,
+        groupName: clash.groupName,
+        dayOfWeek: clash.dayOfWeek,
+        startTime: clash.startTime,
+        endTime: clash.endTime,
+      });
+    }
+    if (conflicts.length === 0) return false;
+    setConflictNotice({ conflicts, onConfirm });
+    return true;
+  }
+
+  async function saveEditor(confirmConflict = false) {
     const current = editor;
     if (!current || saving) return;
     const parsed = editorPayload(current.form);
@@ -429,13 +470,57 @@ export default function ScheduleCalendar() {
       return;
     }
 
+    const matchedBefore = groupRows.find(group => group.name === groupName);
+    const targetGroupId = matchedBefore?.id ?? null;
+    const instructorName =
+      instructorOptions.find(item => item.id === instructorId)?.name ?? "المدرّب";
+
+    // Warn before saving when the same instructor already teaches another group
+    // that overlaps this weekday/time slot. The admin can confirm or go back.
+    if (instructorId !== null && confirmConflict !== true) {
+      const clashes = findInstructorScheduleConflicts(sessionRows, {
+        instructorId,
+        groupId: targetGroupId,
+        excludeSessionId: current.sessionId,
+        dayOfWeek: values.dayOfWeek,
+        startTime: values.startTime,
+        endTime: values.endTime,
+      });
+      if (
+        showConflictNotice(
+          clashes.map(clash => ({
+            instructorName: clash.instructorName,
+            groupName: clash.groupName,
+            dayOfWeek: clash.dayOfWeek,
+            startTime: clash.startTime,
+            endTime: clash.endTime,
+          })),
+          instructorName,
+          () => {
+            setConflictNotice(null);
+            void saveEditor(true);
+          },
+        )
+      ) {
+        return;
+      }
+    }
+
     setSaving(true);
     try {
       // The admin types the group name here; reuse it when it already exists.
       const group = await ensureGroup.mutateAsync({ name: groupName });
-      const payload = { ...values, groupId: group.id, instructorId };
-      if (current.sessionId) updateSession.mutate({ id: current.sessionId, ...payload });
-      else createSession.mutate(payload);
+      const payload = { ...values, groupId: group.id, instructorId, confirmConflict: true };
+      const result = current.sessionId
+        ? await updateSession.mutateAsync({ id: current.sessionId, ...payload })
+        : await createSession.mutateAsync(payload);
+      if ("conflicts" in result && result.conflicts?.length) {
+        showConflictNotice(result.conflicts, instructorName, () => {
+          setConflictNotice(null);
+          void saveEditor(true);
+        });
+        return;
+      }
 
       // Persist the WhatsApp link whenever it changed — even if the session
       // itself was not touched.
@@ -477,7 +562,11 @@ export default function ScheduleCalendar() {
    * Applies a finished drag. `week` writes a one-off exception; `series`
    * rewrites the recurring slot so every future week follows.
    */
-  function applyMove(target: MoveTarget, scope: "series" | "week") {
+  async function applyMove(
+    target: MoveTarget,
+    scope: "series" | "week",
+    confirmConflict = false,
+  ) {
     if (
       target.dateKey === target.occurrence.dateKey &&
       target.startTime === target.occurrence.startTime
@@ -497,17 +586,60 @@ export default function ScheduleCalendar() {
       });
       return;
     }
-    updateSession.mutate({
-      id: target.occurrence.sessionId,
-      groupId: target.occurrence.groupId,
-      // The drag only cares about when; whoever teaches it stays on the slot.
-      instructorId: target.occurrence.instructorId ?? null,
-      dayOfWeek: fromDateKey(target.dateKey).getDay(),
-      startTime: target.startTime,
-      endTime: target.endTime,
-      location: target.occurrence.location ?? "",
-      notes: target.occurrence.notes ?? "",
-    });
+    const nextDayOfWeek = fromDateKey(target.dateKey).getDay();
+    const instructorId = target.occurrence.instructorId ?? null;
+    const instructorName = target.occurrence.instructorName ?? "المدرّب";
+    if (instructorId !== null && !confirmConflict) {
+      const clashes = findInstructorScheduleConflicts(sessionRows, {
+        instructorId,
+        groupId: target.occurrence.groupId,
+        excludeSessionId: target.occurrence.sessionId,
+        dayOfWeek: nextDayOfWeek,
+        startTime: target.startTime,
+        endTime: target.endTime,
+      });
+      if (
+        showConflictNotice(
+          clashes.map(clash => ({
+            instructorName: clash.instructorName,
+            groupName: clash.groupName,
+            dayOfWeek: clash.dayOfWeek,
+            startTime: clash.startTime,
+            endTime: clash.endTime,
+          })),
+          instructorName,
+          () => {
+            setConflictNotice(null);
+            void applyMove(target, scope, true);
+          },
+        )
+      ) {
+        setPendingMove(null);
+        return;
+      }
+    }
+    try {
+      const result = await updateSession.mutateAsync({
+        id: target.occurrence.sessionId,
+        groupId: target.occurrence.groupId,
+        // The drag only cares about when; whoever teaches it stays on the slot.
+        instructorId,
+        dayOfWeek: nextDayOfWeek,
+        startTime: target.startTime,
+        endTime: target.endTime,
+        notes: target.occurrence.notes ?? "",
+        confirmConflict: true,
+      });
+      if ("conflicts" in result && result.conflicts?.length) {
+        setPendingMove(null);
+        showConflictNotice(result.conflicts, instructorName, () => {
+          setConflictNotice(null);
+          void applyMove(target, scope, true);
+        });
+      }
+    } catch {
+      // updateSession's onError already toasted the failure.
+    }
   }
 
   // ── Dragging ─────────────────────────────────────────────────────────────
@@ -607,7 +739,6 @@ export default function ScheduleCalendar() {
           dayOfWeek: slot.dayOfWeek,
           startTime: slot.startTime,
           endTime: slot.endTime,
-          location: "",
           notes: "",
         });
       }
@@ -758,12 +889,12 @@ export default function ScheduleCalendar() {
             {clashCount > 0 && (
               <span
                 className="ms-auto flex flex-wrap items-center gap-1.5 text-sm text-amber-600 dark:text-amber-400"
-                title="التعارض يعني وجود حصتين متداخلتين في نفس الوقت داخل نفس القاعة؛ حتى لو اختلف المدرّب لا يمكن تشغيل المجموعتين في مكان واحد."
+                title="تعارض مواعيد المدرّب: المدرّب نفسه مسؤول عن مجموعتين متداخلتين في الوقت. المجموعات المتزامنة بمدرّبين مختلفين تعمل بشكل طبيعي."
               >
                 <TriangleAlert className="h-4 w-4 shrink-0" />
                 <span>{clashCount} تعارض</span>
                 <span className="text-[11px] font-normal text-muted-foreground">
-                  (تداخل في نفس الوقت/القاعة)
+                  (تداخل مواعيد نفس المدرّب)
                 </span>
               </span>
             )}
@@ -887,6 +1018,68 @@ export default function ScheduleCalendar() {
       />
 
       <Dialog
+        open={conflictNotice !== null}
+        onOpenChange={open => !open && setConflictNotice(null)}
+      >
+        <DialogContent className="sm:max-w-lg" dir="rtl">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <TriangleAlert className="h-5 w-5 text-amber-500" />
+              تحذير: تعارض مواعيد المدرّب
+            </DialogTitle>
+            <DialogDescription className="leading-7">
+              المدرّب نفسه مسؤول عن مجموعة أخرى في نفس اليوم والوقت. يمكنك
+              تأكيد المتابعة والحفظ، أو الرجوع لتغيير الموعد أو المدرّب.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2">
+            {(conflictNotice?.conflicts ?? []).map((clash, index) => (
+              <div
+                key={`${clash.groupName}-${clash.dayOfWeek}-${clash.startTime}-${index}`}
+                className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-3.5 text-sm leading-7"
+              >
+                <div className="font-semibold">
+                  المدرّب: <span>{clash.instructorName}</span>
+                </div>
+                <div className="text-muted-foreground">
+                  المجموعة المتعارضة:{" "}
+                  <span className="font-semibold text-foreground">
+                    {clash.groupName}
+                  </span>
+                </div>
+                <div className="text-muted-foreground">
+                  الموعد:{" "}
+                  <span className="font-medium text-foreground">
+                    {DAY_LABELS_AR[clash.dayOfWeek] ?? clash.dayOfWeek} ·{" "}
+                    {formatTimeRangeAr(clash.startTime, clash.endTime)}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+          <DialogFooter className="gap-2 sm:justify-between">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setConflictNotice(null)}
+            >
+              رجوع لتعديل الموعد
+            </Button>
+            <Button
+              type="button"
+              onClick={() => {
+                const confirm = conflictNotice?.onConfirm;
+                setConflictNotice(null);
+                confirm?.();
+              }}
+            >
+              تأكيد والمتابعة
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
         open={groupToDelete !== null}
         onOpenChange={open => !open && setGroupToDelete(null)}
       >
@@ -895,7 +1088,7 @@ export default function ScheduleCalendar() {
             <DialogTitle>حذف المجموعة؟</DialogTitle>
             <DialogDescription>
               {groupToDelete
-                ? `"${groupToDelete.name}" وجميع حصصها ستُحذف. الطلاب في هذه المجموعة سيصبحون بدون مجموعة.`
+                ? `"${groupToDelete.name}" وجميع حصصها ستُحذف. ستبقى عضويات الطلاب في مجموعاتهم الأخرى، ومن لا يملك مجموعة أخرى يصبح بدون مجموعة.`
                 : ""}
             </DialogDescription>
           </DialogHeader>
@@ -1153,11 +1346,6 @@ function SessionBlock({
           {occurrence.instructorName}
         </span>
       )}
-      {height > 62 && occurrence.location && (
-        <span className="block truncate px-1.5 text-[11px] leading-tight opacity-90">
-          {occurrence.location}
-        </span>
-      )}
       {occurrence.moved && (
         <span className="absolute end-1 top-0.5">
           <Repeat className="h-3 w-3 opacity-80" />
@@ -1305,7 +1493,7 @@ type SessionDialogProps = {
   onSkipWeek?: () => void;
 };
 
-function SessionDialog({
+export function SessionDialog({
   state,
   groups,
   fullGroups,
@@ -1521,18 +1709,6 @@ function SessionDialog({
           </p>
 
           <div>
-            <Label className="mb-2 block text-sm font-semibold" htmlFor="session-location">
-              القاعة أو الرابط
-            </Label>
-            <Input
-              id="session-location"
-              value={form.location}
-              onChange={event => setForm({ location: event.target.value })}
-              placeholder="قاعة A"
-            />
-          </div>
-
-          <div>
             <Label className="mb-2 block text-sm font-semibold" htmlFor="session-notes">
               ملاحظات
             </Label>
@@ -1686,7 +1862,7 @@ function SessionDialog({
             <Button variant="outline" onClick={onClose}>
               إلغاء
             </Button>
-            <Button disabled={busy} onClick={onSave}>
+            <Button disabled={busy} onClick={() => onSave()}>
               {busy ? "جارٍ الحفظ…" : "حفظ"}
             </Button>
           </div>
@@ -1735,8 +1911,16 @@ function SessionAssignmentPanel({
         id: number;
         name: string;
         groupId: number | null;
+        groupIds?: number[];
+        groups?: { id: number }[];
         courses?: string[];
-      }>).filter(student => student.groupId === groupId),
+      }>).filter(student => {
+        const memberIds =
+          student.groupIds ??
+          student.groups?.map(group => group.id) ??
+          (student.groupId != null ? [student.groupId] : []);
+        return memberIds.includes(groupId);
+      }),
     [studentsQuery.data, groupId],
   );
   const courseOptions = useMemo(() => {

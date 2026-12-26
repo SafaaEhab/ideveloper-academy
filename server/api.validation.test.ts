@@ -6,7 +6,6 @@ const {
   createAccessCode,
   insertStudentWithCourses,
   createLeadRegistration,
-  upsertWaitingListRequest,
   listCourseOfferings,
   updateCourseOffering,
 } = vi.hoisted(() => {
@@ -37,7 +36,6 @@ const {
       duplicate: false,
       duplicateMessage: null,
     })),
-    upsertWaitingListRequest: vi.fn(async () => ({ id: 3, duplicate: false })),
     listCourseOfferings: vi.fn(async () => [
       { id: 1, course: "Python", status: "live", updatedAt: new Date() },
     ]),
@@ -50,7 +48,10 @@ vi.mock("./db", () => ({
   createAccessCode,
   insertStudentWithCourses,
   insertAchievement,
-  upsertWaitingListRequest,
+  normalizeGroupIds: (ids: (number | null | undefined)[] | null | undefined) =>
+    Array.from(new Set((ids ?? []).filter((id): id is number => typeof id === "number" && id > 0))),
+  replaceStudentGroups: vi.fn(async () => []),
+  findInstructorSessionConflicts: vi.fn(async () => []),
   listCourseOfferings,
   updateCourseOffering,
 }));
@@ -307,34 +308,33 @@ describe("API-level validation", () => {
     );
   });
 
-  it("persists a waiting-list request with the correct course and a valid phone", async () => {
-    const caller = appRouter.createCaller(publicContext);
-    await expect(
-      caller.site.joinWaitingList({
-        course: "Scratch",
-        name: "Mona",
-        phone: "01012345678",
-        email: "",
-        note: "",
-      }),
-    ).resolves.toMatchObject({ success: true, id: 3 });
-    expect(upsertWaitingListRequest).toHaveBeenCalledWith(
-      expect.objectContaining({ course: "Scratch", phone: "+201012345678" }),
-    );
+  it("has removed the old waiting-list endpoint and does not expose it", async () => {
+    const procedures = Object.keys(appRouter._def.procedures);
+    expect(procedures).not.toContain("site.joinWaitingList");
+    expect(procedures).not.toContain("admin.waitingList");
+    expect(procedures).not.toContain("admin.updateWaitingListStatus");
+    expect(procedures).not.toContain("admin.deleteWaitingList");
   });
 
-  it("rejects an invalid waiting-list phone", async () => {
+  it("keeps public registration feeding leads with the chosen course", async () => {
     const caller = appRouter.createCaller(publicContext);
     await expect(
-      caller.site.joinWaitingList({
+      caller.site.submitRegistration({
+        fullName: "Lina Ahmed",
+        phone: "01012345678",
+        age: 11,
+        address: "Cairo",
+        school: "Future School",
+        parentEmail: "parent@example.com",
+        parentPhone: "01098765432",
         course: "Scratch",
-        name: "Mona",
-        phone: "abcdefgh",
-        email: "",
-        note: "",
+        gender: "female",
+        siblingRegistered: false,
       }),
-    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
-    expect(upsertWaitingListRequest).not.toHaveBeenCalled();
+    ).resolves.toMatchObject({ success: true, id: 1 });
+    expect(createLeadRegistration).toHaveBeenCalledWith(
+      expect.objectContaining({ course: "Scratch", fullName: "Lina Ahmed" }),
+    );
   });
 
   it("lets an admin change the same status the public site reads", async () => {

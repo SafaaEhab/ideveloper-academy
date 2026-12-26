@@ -151,6 +151,31 @@ describe("RegisterPage draft retention", () => {
     expect(host.querySelector<HTMLTextAreaElement>("#reg-notes")?.value).toBe("ملاحظة محفوظة");
   });
 
+  it("preselects the course passed from the home page and still allows changing it", () => {
+    window.history.replaceState({}, "", "/register?course=web");
+    sessionStorage.setItem(
+      REGISTER_DRAFT_KEY,
+      JSON.stringify({ fullName: "قديم", course: "Python" }),
+    );
+    render();
+    const selectValues = () =>
+      Array.from(host.querySelectorAll<HTMLElement>("[data-select-value]")).map(
+        node => node.getAttribute("data-select-value"),
+      );
+    expect(selectValues()).toContain("Web");
+    expect(host.querySelector<HTMLInputElement>("#reg-name")?.value).toBe("قديم");
+
+    // The visitor can still change the preselected course before submitting.
+    act(() =>
+      host
+        .querySelector<HTMLButtonElement>('[data-select-item="Python"]')!
+        .dispatchEvent(new MouseEvent("click", { bubbles: true })),
+    );
+    expect(selectValues()).toContain("Python");
+    expect(selectValues()).not.toContain("Web");
+    window.history.replaceState({}, "", "/register");
+  });
+
   it("clears the saved draft after a successful submission", async () => {
     render();
     const set = (id: string, value: string) =>

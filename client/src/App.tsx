@@ -58,6 +58,12 @@ function Router() {
           <Redirect to="/courses" replace />
         </Route>
         <Route path="/register" component={RegisterPage} />
+        <Route path="/waitlist">
+          <Redirect to="/register" replace />
+        </Route>
+        <Route path="/waiting-list">
+          <Redirect to="/register" replace />
+        </Route>
         <Route path="/terms" component={TermsPage} />
         <Route path="/privacy" component={PrivacyPage} />
         <Route path="/login" component={Login} />

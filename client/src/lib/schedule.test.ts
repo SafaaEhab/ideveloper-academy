@@ -6,6 +6,7 @@ import {
   colorFor,
   eachDate,
   findConflicts,
+  findInstructorScheduleConflicts,
   formatDuration,
   formatTime,
   formatTimeRange,
@@ -20,6 +21,7 @@ import {
   parseScheduleTime,
   shiftTimeRange,
   startOfWeek,
+  timeRangesOverlap,
   timeToMinutes,
   toDateKey,
   weekDays,
@@ -331,42 +333,140 @@ describe("buildOccurrences", () => {
 });
 
 describe("findConflicts", () => {
-  it("flags overlapping sessions on the same day", () => {
+  it("flags overlapping sessions of the same instructor in different groups", () => {
     const conflicts = findConflicts([
-      occurrence({ key: "a", startTime: "17:00", endTime: "18:30" }),
-      occurrence({ key: "b", startTime: "18:00", endTime: "19:00" }),
+      occurrence({ key: "a", groupId: 10, instructorId: 9, startTime: "17:00", endTime: "18:30" }),
+      occurrence({ key: "b", groupId: 11, instructorId: 9, startTime: "18:00", endTime: "19:00" }),
     ]);
     expect(conflicts.has("a")).toBe(true);
     expect(conflicts.has("b")).toBe(true);
   });
 
+  it("does not flag concurrent groups with different instructors", () => {
+    const conflicts = findConflicts([
+      occurrence({ key: "a", groupId: 10, instructorId: 9, startTime: "17:00", endTime: "18:30" }),
+      occurrence({ key: "b", groupId: 11, instructorId: 12, startTime: "17:00", endTime: "18:30" }),
+    ]);
+    expect(conflicts.size).toBe(0);
+  });
+
+  it("does not flag overlapping slots inside the same group or unassigned slots", () => {
+    expect(
+      findConflicts([
+        occurrence({ key: "a", groupId: 10, instructorId: 9 }),
+        occurrence({ key: "b", groupId: 10, instructorId: 9, startTime: "17:30", endTime: "18:30" }),
+      ]).size,
+    ).toBe(0);
+    expect(
+      findConflicts([
+        occurrence({ key: "a", groupId: 10, instructorId: null }),
+        occurrence({ key: "b", groupId: 11, instructorId: null, startTime: "17:30", endTime: "18:30" }),
+      ]).size,
+    ).toBe(0);
+  });
+
   it("treats touching endpoints as fine", () => {
     const conflicts = findConflicts([
-      occurrence({ key: "a", startTime: "16:00", endTime: "17:00" }),
-      occurrence({ key: "b", startTime: "17:00", endTime: "18:00" }),
+      occurrence({ key: "a", groupId: 10, instructorId: 9, startTime: "16:00", endTime: "17:00" }),
+      occurrence({ key: "b", groupId: 11, instructorId: 9, startTime: "17:00", endTime: "18:00" }),
     ]);
     expect(conflicts.size).toBe(0);
   });
 
   it("never compares across different days", () => {
     const conflicts = findConflicts([
-      occurrence({ key: "a", dateKey: "2026-10-10" }),
-      occurrence({ key: "b", dateKey: "2026-10-11" }),
+      occurrence({ key: "a", groupId: 10, instructorId: 9, dateKey: "2026-10-10" }),
+      occurrence({ key: "b", groupId: 11, instructorId: 9, dateKey: "2026-10-11" }),
     ]);
     expect(conflicts.size).toBe(0);
   });
 
   it("has no opinion about a lone session", () => {
-    expect(findConflicts([occurrence()]).size).toBe(0);
+    expect(findConflicts([occurrence({ instructorId: 9 })]).size).toBe(0);
+  });
+});
+
+describe("findInstructorScheduleConflicts", () => {
+  const slot = (over: Partial<{ id: number; groupId: number; instructorId: number | null; dayOfWeek: number; startTime: string; endTime: string }> = {}) => ({
+    id: 1,
+    groupId: 10,
+    instructorId: 9,
+    dayOfWeek: 6,
+    startTime: "17:00",
+    endTime: "18:30",
+    ...over,
   });
 
-  it("flags overlapping groups as shared-room conflicts even with different groups/instructors", () => {
-    const conflicts = findConflicts([
-      occurrence({ key: "a", groupId: 10, groupName: "Python A", startTime: "17:00", endTime: "18:30" }),
-      occurrence({ key: "b", groupId: 11, groupName: "Web B", startTime: "18:00", endTime: "19:00" }),
-    ]);
-    expect(conflicts.has("a")).toBe(true);
-    expect(conflicts.has("b")).toBe(true);
+  it("finds another group of the same instructor that overlaps on the same day", () => {
+    const sessions = [
+      slot({ id: 1, groupId: 10, startTime: "17:00", endTime: "18:30" }),
+      slot({ id: 2, groupId: 11, startTime: "18:00", endTime: "19:00" }),
+      slot({ id: 3, groupId: 12, instructorId: 4, startTime: "17:00", endTime: "18:30" }),
+      slot({ id: 4, groupId: 13, startTime: "19:00", endTime: "20:00" }),
+    ];
+    const clashes = findInstructorScheduleConflicts(sessions, {
+      instructorId: 9,
+      groupId: 20,
+      dayOfWeek: 6,
+      startTime: "17:00",
+      endTime: "18:30",
+    });
+    expect(clashes.map(item => item.id)).toEqual([1, 2]);
+  });
+
+  it("excludes the edited group as a whole and the edited session itself", () => {
+    const sessions = [
+      slot({ id: 1, groupId: 10, startTime: "17:00", endTime: "18:30" }),
+      slot({ id: 2, groupId: 11, startTime: "17:30", endTime: "18:30" }),
+    ];
+    expect(
+      findInstructorScheduleConflicts(sessions, {
+        instructorId: 9,
+        groupId: 10,
+        excludeSessionId: 1,
+        dayOfWeek: 6,
+        startTime: "17:00",
+        endTime: "18:30",
+      }).map(item => item.id),
+    ).toEqual([2]);
+    expect(
+      findInstructorScheduleConflicts(sessions, {
+        instructorId: 9,
+        groupId: null,
+        dayOfWeek: 6,
+        startTime: "17:00",
+        endTime: "18:30",
+      }).map(item => item.id),
+    ).toEqual([1, 2]);
+  });
+
+  it("treats back-to-back sessions as non-overlapping and checks exact minutes", () => {
+    expect(timeRangesOverlap("16:00", "17:00", "17:00", "18:00")).toBe(false);
+    expect(timeRangesOverlap("16:00", "17:01", "17:00", "18:00")).toBe(true);
+    expect(
+      findInstructorScheduleConflicts(
+        [slot({ id: 2, groupId: 11, startTime: "18:30", endTime: "19:30" })],
+        {
+          instructorId: 9,
+          groupId: 20,
+          dayOfWeek: 6,
+          startTime: "17:00",
+          endTime: "18:30",
+        },
+      ),
+    ).toEqual([]);
+  });
+
+  it("never warns when the instructor is unassigned", () => {
+    expect(
+      findInstructorScheduleConflicts([slot()], {
+        instructorId: null,
+        groupId: 20,
+        dayOfWeek: 6,
+        startTime: "17:00",
+        endTime: "18:30",
+      }),
+    ).toEqual([]);
   });
 });
 

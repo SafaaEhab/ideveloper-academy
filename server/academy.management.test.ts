@@ -5,6 +5,10 @@ const fakeRows = () => {
   rows.limit = vi.fn(async () => []);
   return rows;
 };
+const { insertStudentWithCourses, replaceStudentGroups } = vi.hoisted(() => ({
+  insertStudentWithCourses: vi.fn(async () => 42),
+  replaceStudentGroups: vi.fn(async () => []),
+}));
 const fakeDb = {
   select: vi.fn(() => ({ from: vi.fn(() => ({ where: vi.fn(() => fakeRows()) })) })),
   insert: vi.fn(() => ({ values: vi.fn(async () => [{ insertId: 42 }]) })),
@@ -20,7 +24,11 @@ vi.mock("./db", () => ({
   listArchivedStudents: vi.fn(async () => []),
   listGroups: vi.fn(async () => []),
   createAccessCode: vi.fn(async () => "IDA-TEST123"),
-  insertStudentWithCourses: vi.fn(async () => 42),
+  insertStudentWithCourses,
+  normalizeGroupIds: (ids: (number | null | undefined)[] | null | undefined) =>
+    Array.from(new Set((ids ?? []).filter((id): id is number => typeof id === "number" && id > 0))),
+  replaceStudentGroups,
+  findInstructorSessionConflicts: vi.fn(async () => []),
   // Removing a group has to take its calendar rows and their exceptions with it.
   deleteSessionsForGroup: vi.fn(async () => undefined),
 }));
@@ -48,6 +56,36 @@ describe("academy management procedures", () => {
   it("rejects student creation without a phone number", async () => {
     const caller = appRouter.createCaller(adminContext);
     await expect(caller.admin.createStudent({ name: "Lina", email: "", phone: "", groupId: null, courses: ["Python"] })).rejects.toBeTruthy();
+  });
+
+  it("lets an admin create or update a student with several groups, deduplicated", async () => {
+    const caller = appRouter.createCaller(adminContext);
+    await expect(
+      caller.admin.createStudent({
+        name: "Lina",
+        email: "",
+        phone: "01012345678",
+        groupId: 9,
+        groupIds: [9, 11, 9],
+        courses: ["Python"],
+      }),
+    ).resolves.toMatchObject({ success: true });
+    expect(insertStudentWithCourses).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ groupId: 9, groupIds: [9, 11] }),
+      "IDA-TEST123",
+    );
+    await expect(
+      caller.admin.updateStudent({
+        id: 42,
+        name: "Lina Updated",
+        email: "",
+        phone: "01012345678",
+        groupIds: [11],
+        status: "active",
+        courses: ["Python", "Web"],
+      }),
+    ).resolves.toEqual({ success: true });
   });
 
   it("executes successful student and group create/update/delete flows", async () => {

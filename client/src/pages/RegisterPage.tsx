@@ -114,13 +114,16 @@ export function clearRegistrationDraft(): void {
 }
 
 function initialForm(): FormState {
-  const base: FormState = { ...EMPTY_FORM, course: initialCourse() };
+  // A course chosen on the home/courses page always wins over a stale draft,
+  // so the visitor lands on "اشترك الآن" with that course already selected.
+  const requested = initialCourse();
+  const base: FormState = { ...EMPTY_FORM, course: requested };
   const draft = readRegistrationDraft();
   if (!draft) return base;
   return {
     ...base,
     ...draft,
-    course: draft.course || base.course,
+    course: requested || draft.course || "",
   };
 }
 

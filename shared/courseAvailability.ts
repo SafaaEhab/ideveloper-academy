@@ -22,15 +22,15 @@ export const DEFAULT_COURSE_STATUS: Record<CourseName, CourseOfferingStatus> = {
 };
 
 export const COURSE_STATUS_LABELS: Record<CourseOfferingStatus, string> = {
-  live: "Live",
-  coming_soon: "Coming soon",
-  waiting_list: "Waiting list",
+  live: "متاح",
+  coming_soon: "قريبًا",
+  waiting_list: "قريبًا",
 };
 
-/** The public card's call to action for a given status. */
-export function courseActionFor(status: CourseOfferingStatus):
-  | { kind: "enrol"; label: string }
-  | { kind: "waiting_list"; label: string } {
-  if (status === "live") return { kind: "enrol", label: "Book your spot" };
-  return { kind: "waiting_list", label: "Join waiting list" };
+/** The public card's call to action: every course opens «اشترك الآن». */
+export function courseActionFor(_status: CourseOfferingStatus): {
+  kind: "subscribe";
+  label: string;
+} {
+  return { kind: "subscribe", label: "اشترك الآن" };
 }

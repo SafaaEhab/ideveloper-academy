@@ -25,7 +25,7 @@ const TOOLS = [
     name: "list_courses",
     title: "List public courses",
     description:
-      "Return every academy course with its current availability (live, coming soon or waiting list).",
+      "Return every academy course with its current availability (live or coming soon). Every course opens the same public 'اشترك الآن' registration form with the course preselected.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
   },
   {

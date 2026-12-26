@@ -175,7 +175,6 @@ export default function InstructorPortal() {
             </span>
             <span className="block truncate text-[11px] text-muted-foreground sm:text-xs">
               {me.data.name}
-              {me.data.title ? ` · ${me.data.title}` : ""}
             </span>
           </span>
         </Link>

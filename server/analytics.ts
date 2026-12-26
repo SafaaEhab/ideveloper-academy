@@ -1,6 +1,6 @@
 import { and, asc, eq, gte, inArray, isNull, lte, type SQL } from "drizzle-orm";
 
-import { getDb, getStudentById, getStudentProgress, listSessionExceptions, getAssignmentStatsByStudent, getStudentQuizAttempts } from "./db";
+import { getDb, getStudentGroupMap, getStudentById, getStudentProgress, listSessionExceptions, getAssignmentStatsByStudent, getStudentQuizAttempts, normalizeGroupIds } from "./db";
 import {
   syncCurriculumHomeworkForGroup,
   syncCurriculumHomeworkForGroups,
@@ -12,6 +12,7 @@ import {
   instructors,
   studentCourses,
   studentEvaluations,
+  studentGroupMemberships,
   students,
 } from "../drizzle/schema";
 import {
@@ -59,9 +60,13 @@ type RosterStudent = {
   id: number;
   name: string;
   status: string;
+  /** First membership, kept for the existing single-group columns/labels. */
   groupId: number | null;
   groupName: string | null;
   groupLevel: string | null;
+  /** Every group the student belongs to. */
+  groupIds: number[];
+  groups: { id: number; name: string; level: string | null }[];
   courses: string[];
   /** The academy's authoritative join date (`students.createdAt`). */
   joinedAt: string;
@@ -141,17 +146,35 @@ async function loadRoster(options: {
   const conditions: SQL[] = [isNull(students.archivedAt)];
   if (options.activeOnly) conditions.push(eq(students.status, "active"));
   if (options.studentId != null) conditions.push(eq(students.id, options.studentId));
-  if (options.groupId != null) {
-    conditions.push(eq(students.groupId, options.groupId));
-  } else if (options.groupIds != null) {
-    if (options.groupIds.length === 0) return [];
-    conditions.push(inArray(students.groupId, options.groupIds));
+
+  const wantedGroupIds = normalizeGroupIds(
+    options.groupId != null ? [options.groupId] : options.groupIds ?? null,
+  );
+  if (options.groupId != null || options.groupIds != null) {
+    if (wantedGroupIds.length === 0) return [];
+    const [membershipRows, legacyRows] = await Promise.all([
+      db
+        .select({ studentId: studentGroupMemberships.studentId })
+        .from(studentGroupMemberships)
+        .where(inArray(studentGroupMemberships.groupId, wantedGroupIds)),
+      db
+        .select({ studentId: students.id })
+        .from(students)
+        .where(inArray(students.groupId, wantedGroupIds)),
+    ]);
+    const studentIds = Array.from(
+      new Set([
+        ...membershipRows.map(row => row.studentId),
+        ...legacyRows.map(row => row.studentId),
+      ]),
+    );
+    if (studentIds.length === 0) return [];
+    conditions.push(inArray(students.id, studentIds));
   }
 
   const rows = await db
-    .select({ student: students, group: groups, course: studentCourses.course })
+    .select({ student: students, course: studentCourses.course })
     .from(students)
-    .leftJoin(groups, eq(students.groupId, groups.id))
     .leftJoin(studentCourses, eq(studentCourses.studentId, students.id))
     .where(conditions.length > 0 ? and(...conditions) : undefined)
     .orderBy(asc(students.name));
@@ -163,8 +186,10 @@ async function loadRoster(options: {
       name: row.student.name,
       status: row.student.status,
       groupId: row.student.groupId,
-      groupName: row.group?.name ?? null,
-      groupLevel: row.group?.level ?? null,
+      groupName: null,
+      groupLevel: null,
+      groupIds: [],
+      groups: [],
       courses: [] as string[],
       joinedAt: localDateKey(row.student.createdAt),
     };
@@ -173,7 +198,18 @@ async function loadRoster(options: {
     }
     byId.set(row.student.id, entry);
   }
-  return Array.from(byId.values());
+  const studentsList = Array.from(byId.values());
+  const groupMap = await getStudentGroupMap(studentsList.map(student => student.id));
+  for (const student of studentsList) {
+    const memberGroups = groupMap.get(student.id) ?? [];
+    student.groups = memberGroups;
+    student.groupIds = memberGroups.map(group => group.id);
+    const primary = memberGroups[0] ?? null;
+    student.groupId = primary?.id ?? student.groupId;
+    student.groupName = primary?.name ?? null;
+    student.groupLevel = primary?.level ?? null;
+  }
+  return studentsList;
 }
 
 async function loadGroups() {
@@ -429,6 +465,8 @@ function buildStudentRow(
     status: student.status,
     groupId: student.groupId,
     groupName: student.groupName,
+    groupIds: student.groupIds,
+    groups: student.groups.map(group => ({ id: group.id, name: group.name })),
     courses: student.courses,
     summary,
     trend,
@@ -444,10 +482,19 @@ function buildStudentRows(
   dueByGroup?: Map<number, PerformanceSession[]>,
 ): PerformanceStudentRow[] {
   return roster.map(student => {
-    const dueSessions =
-      dueByGroup != null && student.groupId != null
-        ? dueByGroup.get(student.groupId) ?? []
-        : undefined;
+    let dueSessions: PerformanceSession[] | undefined;
+    if (dueByGroup != null) {
+      const seen = new Set<string>();
+      dueSessions = [];
+      for (const groupId of student.groupIds) {
+        for (const session of dueByGroup.get(groupId) ?? []) {
+          const key = `${session.sessionId}@${session.dateKey}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          dueSessions.push(session);
+        }
+      }
+    }
     return buildStudentRow(
       student,
       byStudent.get(student.id) ?? [],
@@ -552,7 +599,7 @@ function buildGroupRows(
   evaluations: EvaluationRow[],
 ): PerformanceGroupRow[] {
   return groupsList.map(group => {
-    const groupRoster = roster.filter(student => student.groupId === group.id);
+    const groupRoster = roster.filter(student => student.groupIds.includes(group.id));
     const groupEvaluations = evaluations.filter(row => row.groupId === group.id);
     const summary = summarizePerformance(groupEvaluations);
     const trend = buildPerformanceTrend(groupEvaluations);
@@ -583,8 +630,8 @@ function buildInstructorRows(
       session => session.instructorId === instructor.id,
     );
     const groupIds = new Set(ownSessions.map(session => session.groupId));
-    const instructorRoster = roster.filter(
-      student => student.groupId != null && groupIds.has(student.groupId),
+    const instructorRoster = roster.filter(student =>
+      student.groupIds.some(groupId => groupIds.has(groupId)),
     );
     const ownEvaluations = evaluations.filter(
       row => row.instructorId === instructor.id,
@@ -622,8 +669,8 @@ function buildInstructorRows(
       active: false,
       groupCount: groupIds.size,
       sessionCount: unassignedSessions.length,
-      studentCount: roster.filter(
-        student => student.groupId != null && groupIds.has(student.groupId),
+      studentCount: roster.filter(student =>
+        student.groupIds.some(groupId => groupIds.has(groupId)),
       ).length,
       studentsWithEvaluations: new Set(
         unassignedEvaluations.map(row => row.studentId),
@@ -810,7 +857,7 @@ export async function getAdminAnalytics(input: {
     roster = roster.filter(student => student.id === input.studentId);
   }
   if (input.groupId != null) {
-    roster = roster.filter(student => student.groupId === input.groupId);
+    roster = roster.filter(student => student.groupIds.includes(input.groupId!));
   }
   const searchTerm = input.search?.trim().toLocaleLowerCase("ar") ?? "";
   if (searchTerm) {
@@ -827,9 +874,8 @@ export async function getAdminAnalytics(input: {
         .filter(session => session.instructorId === input.instructorId)
         .map(session => session.groupId),
     );
-    roster = roster.filter(
-      student =>
-        student.groupId != null && instructorGroupIds.has(student.groupId),
+    roster = roster.filter(student =>
+      student.groupIds.some(groupId => instructorGroupIds.has(groupId)),
     );
   }
   if (input.course) {
@@ -852,9 +898,7 @@ export async function getAdminAnalytics(input: {
   const byStudent = groupByStudent(evaluations);
 
   await syncCurriculumHomeworkForGroups(
-    roster
-      .map(student => student.groupId)
-      .filter((id): id is number => id != null),
+    roster.flatMap(student => student.groupIds),
   );
   const studentRows = analyticsSort(
     buildStudentRows(roster, byStudent, range.from, dueByGroup),
@@ -882,7 +926,7 @@ export async function getAdminAnalytics(input: {
     }
     if (input.course || input.studentId != null) {
       return (
-        roster.some(student => student.groupId === group.id) ||
+        roster.some(student => student.groupIds.includes(group.id)) ||
         evaluations.some(row => row.groupId === group.id)
       );
     }
@@ -906,7 +950,7 @@ export async function getAdminAnalytics(input: {
       aggregateAssignmentStats(
         assignmentStats,
         roster
-          .filter(student => student.groupId === group.groupId)
+          .filter(student => student.groupIds.includes(group.groupId))
           .map(student => student.id),
       ),
     );
@@ -967,6 +1011,8 @@ export async function getAdminAnalytics(input: {
         name: student.name,
         groupId: student.groupId,
         groupName: student.groupName,
+        groupIds: student.groupIds,
+        groups: student.groups.map(group => ({ id: group.id, name: group.name })),
       })),
     },
     overview,
@@ -1052,7 +1098,7 @@ export async function getInstructorAnalytics(
   const groupsForFilters = groupsList
     .filter(group => authorizedGroupIds.includes(group.id))
     .map(group => {
-      const groupRoster = allRoster.filter(student => student.groupId === group.id);
+      const groupRoster = allRoster.filter(student => student.groupIds.includes(group.id));
       return {
         ...group,
         studentCount: groupRoster.length,
@@ -1090,7 +1136,7 @@ export async function getInstructorAnalytics(
       aggregateAssignmentStats(
         assignmentStats,
         roster
-          .filter(student => student.groupId === group.groupId)
+          .filter(student => student.groupIds.includes(group.groupId))
           .map(student => student.id),
       ),
     );
@@ -1125,10 +1171,13 @@ export async function getStudentPerformance(
   const joinedAt = localDateKey(profile.createdAt);
   const effectiveFrom = joinedAt > options.from ? joinedAt : options.from;
 
-  const syncGroupId = options.groupId ?? profile.groupId ?? null;
-  if (syncGroupId != null) {
-    await syncCurriculumHomeworkForGroup(syncGroupId).catch(() => undefined);
-  }
+  const profileGroupIds = profile.groupIds ?? (profile.groupId != null ? [profile.groupId] : []);
+  const syncGroupIds = options.groupId != null ? [options.groupId] : profileGroupIds;
+  await Promise.all(
+    syncGroupIds.map(groupId =>
+      syncCurriculumHomeworkForGroup(groupId).catch(() => undefined),
+    ),
+  );
   const evaluations = await loadEvaluations({
     from: options.from,
     to: options.to,
@@ -1139,18 +1188,30 @@ export async function getStudentPerformance(
     instructorId: options.instructorId,
   });
   const scopedEvaluations = evaluations.filter(row => row.dateKey >= effectiveFrom);
-  // The timetable is the authority for "due sessions". Without a known group
-  // there is no denominator, so the summary falls back to recorded rows only.
-  const dueGroupId = options.groupId ?? profile.groupId ?? null;
-  const dueSessions =
-    dueGroupId != null
-      ? await loadDueSessionsForGroup(
-          dueGroupId,
-          effectiveFrom,
-          options.to,
-          options.instructorId,
-        )
-      : undefined;
+  // The timetable is the authority for "due sessions". Every group the student
+  // belongs to contributes its own schedule; without any group there is no
+  // denominator, so the summary falls back to recorded rows only.
+  const dueGroupIds =
+    options.groupId != null ? [options.groupId] : profileGroupIds;
+  let dueSessions: PerformanceSession[] | undefined;
+  if (dueGroupIds.length > 0) {
+    const seen = new Set<string>();
+    dueSessions = [];
+    for (const dueGroupId of dueGroupIds) {
+      const groupSessionsDue = await loadDueSessionsForGroup(
+        dueGroupId,
+        effectiveFrom,
+        options.to,
+        options.instructorId,
+      );
+      for (const session of groupSessionsDue) {
+        const key = `${session.sessionId}@${session.dateKey}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        dueSessions.push(session);
+      }
+    }
+  }
   const summary = summarizePerformance(scopedEvaluations, dueSessions);
   summary.attendanceEffectiveFrom = effectiveFrom;
   summary.attendanceSinceJoining = effectiveFrom > options.from;
@@ -1176,8 +1237,10 @@ export async function getStudentPerformance(
       id: profile.id,
       name: profile.name,
       status: profile.status,
-      groupId: profile.groupId,
-      groupName: profile.group?.name ?? null,
+      groupId: profileGroupIds[0] ?? profile.groupId ?? null,
+      groupName: profile.group?.name ?? profile.groups?.[0]?.name ?? null,
+      groupIds: profileGroupIds,
+      groups: (profile.groups ?? []).map(group => ({ id: group.id, name: group.name })),
       courses: profile.courses,
     },
     range: { from: options.from, to: options.to },

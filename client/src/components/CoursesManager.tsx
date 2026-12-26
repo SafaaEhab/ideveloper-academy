@@ -16,7 +16,8 @@ const COURSE_LABELS: Record<string, string> = {
 const STATUS_LABELS: Record<CourseOfferingStatus, string> = {
   live: "متاح للحجز",
   coming_soon: "قريباً",
-  waiting_list: "قائمة انتظار",
+  // Legacy rows may still store this value; the public site treats it as coming soon.
+  waiting_list: "قريباً",
 };
 
 export default function CoursesManager() {
@@ -44,8 +45,9 @@ export default function CoursesManager() {
             حالة الكورسات على الموقع
           </CardTitle>
           <p className="mt-1.5 max-w-2xl text-[13px] leading-6 text-muted-foreground">
-            هذه الحالة تحدد ما يظهر في بطاقات الموقع العام. «متاح للحجز» يفتح
-            التواصل، و«قريباً» و«قائمة انتظار» يعرضان الانضمام لقائمة الانتظار.
+            هذه الحالة تحدد ما يظهر في بطاقات الموقع العام. زر الكورس يفتح صفحة
+            «اشترك الآن» مع اختيار الكورس تلقائياً في كل الحالات، و«متاح للحجز»
+            يظهر شارة «متاح» بدلاً من «قريباً».
           </p>
         </div>
         <Badge variant="outline">
@@ -94,7 +96,6 @@ export default function CoursesManager() {
                 <SelectContent>
                   <SelectItem value="live">متاح للحجز</SelectItem>
                   <SelectItem value="coming_soon">قريباً</SelectItem>
-                  <SelectItem value="waiting_list">قائمة انتظار</SelectItem>
                 </SelectContent>
               </Select>
             </div>

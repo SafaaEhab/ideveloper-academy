@@ -400,9 +400,67 @@ export function buildOccurrences(
   );
 }
 
+/** Half-open interval overlap: touching endpoints (17–18, 18–19) do not clash. */
+export function timeRangesOverlap(
+  aStartTime: string,
+  aEndTime: string,
+  bStartTime: string,
+  bEndTime: string,
+): boolean {
+  const aStart = timeToMinutes(aStartTime);
+  const aEnd = timeToMinutes(aEndTime);
+  const bStart = timeToMinutes(bStartTime);
+  const bEnd = timeToMinutes(bEndTime);
+  if (aStart === null || aEnd === null || bStart === null || bEnd === null) return false;
+  if (aEnd <= aStart || bEnd <= bStart) return false;
+  return aStart < bEnd && bStart < aEnd;
+}
+
+export type InstructorScheduleSlot = {
+  id?: number;
+  groupId: number;
+  instructorId?: number | null;
+  dayOfWeek: number;
+  startTime: string;
+  endTime: string;
+};
+
 /**
- * Occurrence keys that sit on top of another one. Two groups cannot teach the
- * same room at the same moment, so the grid rings these in amber.
+ * Sessions taught by the same instructor in another group that overlap the
+ * proposed weekly slot. The edited group is excluded as a whole so a group
+ * never conflicts with itself; a different instructor is never flagged.
+ */
+export function findInstructorScheduleConflicts<T extends InstructorScheduleSlot>(
+  sessions: T[],
+  input: {
+    instructorId: number | null | undefined;
+    groupId?: number | null;
+    excludeSessionId?: number | null;
+    dayOfWeek: number;
+    startTime: string;
+    endTime: string;
+  },
+): T[] {
+  if (input.instructorId == null) return [];
+  return sessions.filter(
+    session =>
+      session.instructorId === input.instructorId &&
+      session.dayOfWeek === input.dayOfWeek &&
+      (input.excludeSessionId == null || session.id !== input.excludeSessionId) &&
+      (input.groupId == null || session.groupId !== input.groupId) &&
+      timeRangesOverlap(
+        input.startTime,
+        input.endTime,
+        session.startTime,
+        session.endTime,
+      ),
+  );
+}
+
+/**
+ * Occurrence keys that sit on top of another one taught by the same instructor
+ * in a different group. Concurrent groups with different instructors are fine,
+ * so those are never marked.
  */
 export function findConflicts(occurrences: Occurrence[]): Set<string> {
   const byDay = new Map<string, Occurrence[]>();
@@ -419,14 +477,12 @@ export function findConflicts(occurrences: Occurrence[]): Set<string> {
       for (let j = i + 1; j < dayOccurrences.length; j += 1) {
         const a = dayOccurrences[i];
         const b = dayOccurrences[j];
-        const aStart = timeToMinutes(a.startTime);
-        const aEnd = timeToMinutes(a.endTime);
-        const bStart = timeToMinutes(b.startTime);
-        const bEnd = timeToMinutes(b.endTime);
-        if (aStart === null || aEnd === null) continue;
-        if (bStart === null || bEnd === null) continue;
-        // Touching endpoints are not a clash: 16:00–17:00 next to 17:00–18:00.
-        if (aStart < bEnd && bStart < aEnd) {
+        if (a.instructorId == null || b.instructorId == null) continue;
+        if (a.instructorId !== b.instructorId) continue;
+        if (a.groupId === b.groupId) continue;
+        if (
+          timeRangesOverlap(a.startTime, a.endTime, b.startTime, b.endTime)
+        ) {
           conflicts.add(a.key);
           conflicts.add(b.key);
         }

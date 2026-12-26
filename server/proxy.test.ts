@@ -93,6 +93,15 @@ describe("Markdown routing middleware", () => {
     }
   });
 
+  it("serves the legacy waiting-list URLs with 200 so the client can redirect them", async () => {
+    for (const path of ["/waitlist", "/waiting-list"]) {
+      const response = await proxy(
+        new Request(`https://ideveloper-academy.vercel.app${path}`),
+      );
+      expect(response.headers.get("x-middleware-next"), path).toBe("1");
+    }
+  });
+
   it("never intercepts static assets", async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);

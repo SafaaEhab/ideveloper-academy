@@ -57,7 +57,7 @@ function coursesMarkdown(): string {
     "# Courses at iDeveloper Academy",
     "",
     "The academy teaches children aged 6–17 through practical, project-based courses.",
-    "Current availability (Live, Coming soon, Waiting list) is published by the",
+    "Current availability (Live or Coming soon) is published by the",
     `[course availability API](${absoluteUrl("/api/trpc/site.courses")}).`,
     "",
     ...COURSES.flatMap(course => [

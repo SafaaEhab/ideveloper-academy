@@ -1,4 +1,4 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import {
   assignmentSubmissions,
   assignments,
@@ -6,6 +6,7 @@ import {
   groups,
   sessionExceptions,
   studentCourses,
+  studentGroupMemberships,
   students,
 } from "../drizzle/schema";
 import {
@@ -66,12 +67,15 @@ export async function syncCurriculumHomeworkForGroup(
 
   const pythonStudent = await db
     .select({ id: students.id })
-    .from(students)
+    .from(studentGroupMemberships)
+    .innerJoin(students, eq(studentGroupMemberships.studentId, students.id))
     .innerJoin(studentCourses, eq(studentCourses.studentId, students.id))
     .where(
       and(
-        eq(students.groupId, groupId),
+        eq(studentGroupMemberships.groupId, groupId),
         eq(studentCourses.course, "Python"),
+        eq(students.status, "active"),
+        isNull(students.archivedAt),
       ),
     )
     .limit(1);
@@ -210,13 +214,15 @@ export async function notifyAssignmentPublished(
   if (!assignment || !assignment.notifyParent) return;
   const recipients = await db
     .select({ student: students })
-    .from(students)
+    .from(studentGroupMemberships)
+    .innerJoin(students, eq(studentGroupMemberships.studentId, students.id))
     .innerJoin(studentCourses, eq(studentCourses.studentId, students.id))
     .where(
       and(
-        eq(students.groupId, assignment.groupId),
+        eq(studentGroupMemberships.groupId, assignment.groupId),
         eq(studentCourses.course, assignment.course),
         eq(students.status, "active"),
+        isNull(students.archivedAt),
       ),
     );
   const emails = Array.from(

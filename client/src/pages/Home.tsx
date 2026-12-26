@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type PointerEvent } from "react";
+import { Link } from "wouter";
 import { ArrowUpLeft, Play, Trophy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -17,9 +18,7 @@ import SafeImage from "@/components/SafeImage";
 import { OFFERING_ART } from "@/components/OfferingArt";
 import Reveal from "@/components/Reveal";
 import SiteLayout from "@/components/SiteLayout";
-import CourseWaitlistDialog from "@/components/CourseWaitlistDialog";
 import { useSpotlight } from "@/hooks/useSpotlight";
-import { buildCourseEnquiryLink } from "@/lib/contact";
 import { trpc } from "@/lib/trpc";
 import {
   ACADEMY_PHONE_E164,
@@ -86,14 +85,10 @@ export default function Home() {
     retry: false,
     staleTime: 60_000,
   });
-  const [waitCourse, setWaitCourse] = useState<string | null>(null);
   const [activePhoto, setActivePhoto] = useState<(typeof STUDENT_PHOTOS)[number] | null>(null);
   const statusByCourse = new Map(
     (offerings.data ?? []).map(item => [item.course, item.status]),
   );
-  // If the availability API is unreachable, keep the enquiry path usable:
-  // fall back to the WhatsApp link instead of a permanently disabled button.
-  const availabilityUnavailable = offerings.isError;
   const achievementCards = achievements.data ?? [];
   const activeJourney = JOURNEY_TABS.find(tab => tab.id === journeyTab) ?? JOURNEY_TABS[0];
   const trackSpotlight = useSpotlight();
@@ -337,9 +332,9 @@ export default function Home() {
                         <h3 className="text-lg font-bold" dir={course.name ? "rtl" : "ltr"}>
                           {course.title}
                         </h3>
-                        {status && !availabilityUnavailable ? (
+                        {status ? (
                           <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary">
-                            {status === "live" ? "متاح" : status === "waiting_list" ? "قائمة انتظار" : "قريبًا"}
+                            {status === "live" ? "متاح" : "قريبًا"}
                           </span>
                         ) : null}
                       </div>
@@ -351,27 +346,15 @@ export default function Home() {
                         ))}
                       </div>
                       <p className="mt-4 flex-1 text-sm leading-7 text-muted-foreground">{course.description}</p>
-                      {status === "live" || availabilityUnavailable ? (
-                        <Button asChild className="mt-6 w-full rounded-full">
-                          <a
-                            href={buildCourseEnquiryLink(course.title)}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                          >
-                            {t.bookSeat}
-                          </a>
-                        </Button>
-                      ) : (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          className="mt-6 w-full rounded-full"
-                          disabled={!status}
-                          onClick={() => setWaitCourse(course.title)}
+                      <Button asChild className="mt-6 w-full rounded-full">
+                        <Link
+                          href={`/register?course=${encodeURIComponent(course.name ?? course.title)}`}
+                          aria-label={`اشترك الآن في ${course.title}`}
                         >
-                          {status ? "سجّل في قائمة الانتظار" : "جارٍ التحقق من التوفر…"}
-                        </Button>
-                      )}
+                          اشترك الآن
+                          <ArrowUpLeft className="ms-2 h-4 w-4" />
+                        </Link>
+                      </Button>
                     </div>
                   </article>
                 </Reveal>
@@ -536,14 +519,6 @@ export default function Home() {
             )}
           </div>
         </section>
-
-        <CourseWaitlistDialog
-          open={waitCourse !== null}
-          onOpenChange={open => {
-            if (!open) setWaitCourse(null);
-          }}
-          course={waitCourse}
-        />
 
         <Dialog
           open={activePhoto !== null}

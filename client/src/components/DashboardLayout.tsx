@@ -84,12 +84,6 @@ const MENU_GROUPS: MenuGroup[] = [
   {
     label: "النمو والتواصل",
     items: [
-      {
-        icon: ClipboardList,
-        label: "قائمة الانتظار",
-        short: "الانتظار",
-        tab: "waitlist",
-      },
       { icon: ClipboardList, label: "العملاء المحتملون", short: "العملاء", tab: "leads" },
     ],
   },
@@ -146,10 +140,6 @@ export const ADMIN_PAGE_META: Record<
   leads: {
     title: "العملاء المحتملون",
     description: "متابعة التسجيلات الجديدة وتحويلها إلى طلاب.",
-  },
-  waitlist: {
-    title: "قائمة الانتظار",
-    description: "طلبات الانتظار الواردة من بطاقات الكورسات.",
   },
   achievements: {
     title: "الإنجازات",

@@ -210,6 +210,9 @@ export type PerformanceStudentRow = {
   status: string;
   groupId: number | null;
   groupName: string | null;
+  /** Every group membership, newest multi-group shape. */
+  groupIds?: number[];
+  groups?: { id: number; name: string }[];
   courses: string[];
   summary: PerformanceSummary;
   trend: PerformanceTrend;
@@ -271,6 +274,8 @@ export type PerformanceFilterStudent = {
   name: string;
   groupId: number | null;
   groupName: string | null;
+  groupIds?: number[];
+  groups?: { id: number; name: string }[];
 };
 
 export type AdminAnalyticsResult = {
@@ -342,6 +347,8 @@ export type StudentPerformanceResult = {
     status: string;
     groupId: number | null;
     groupName: string | null;
+    groupIds?: number[];
+    groups?: { id: number; name: string }[];
     courses: string[];
   };
   range: { from: string; to: string };

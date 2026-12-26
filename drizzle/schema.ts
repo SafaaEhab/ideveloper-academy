@@ -118,6 +118,27 @@ export const studentCourses = mysqlTable("academy_student_courses", {
   createdAt: timestamp("createdAt").defaultNow().notNull(),
 });
 
+// Many-to-many student group memberships. The legacy `academy_students.groupId`
+// column stays in place for compatibility and mirrors the first membership;
+// reads use this table so one student can belong to any number of groups.
+export const studentGroupMemberships = mysqlTable(
+  "academy_student_groups",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    studentId: int("studentId").notNull(),
+    groupId: int("groupId").notNull(),
+    createdAt: timestamp("createdAt").defaultNow().notNull(),
+  },
+  table => [
+    uniqueIndex("student_group_membership_unique").on(
+      table.studentId,
+      table.groupId,
+    ),
+    index("student_group_membership_group").on(table.groupId),
+    index("student_group_membership_student").on(table.studentId),
+  ],
+);
+
 // جدول المواعيد — the calendar behind "Groups & schedules". A row here is a
 // recurring weekly slot for one group, the same idea as a repeating Google
 // Calendar event. The admin drags it on the grid and the whole series moves.
@@ -761,6 +782,7 @@ export type InsertStudentProgress = typeof studentProgress.$inferInsert;
 export type CourseOffering = typeof courseOfferings.$inferSelect;
 export type CourseOfferingStatus = (typeof courseOfferings.$inferSelect)["status"];
 export type CourseWaitingListRequest = typeof courseWaitingList.$inferSelect;
+export type StudentGroupMembership = typeof studentGroupMemberships.$inferSelect;
 export type RegistrationRequest = typeof registrationRequests.$inferSelect;
 export type RegistrationStatus = (typeof registrationRequests.$inferSelect)["status"];
 export type QuizAttempt = typeof quizAttempts.$inferSelect;

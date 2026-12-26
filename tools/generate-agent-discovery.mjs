@@ -192,7 +192,7 @@ const skills = [
   {
     name: "ideveloper-course-discovery",
     description:
-      "Discover iDeveloper Academy courses, current availability, and the correct public booking or waiting-list action.",
+      "Discover iDeveloper Academy courses, current availability, and the public 'اشترك الآن' registration action with the chosen course preselected.",
     file: path.join(
       PUBLIC,
       ".well-known",

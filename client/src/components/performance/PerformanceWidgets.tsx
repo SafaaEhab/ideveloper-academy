@@ -586,7 +586,9 @@ export function StudentPerformanceTable({
                   ) : null}
                 </td>
                 <td className="hidden px-4 py-3 text-xs text-muted-foreground sm:table-cell">
-                  {row.groupName ?? "بدون مجموعة"}
+                  {row.groups?.length
+                    ? row.groups.map(group => group.name).join("، ")
+                    : row.groupName ?? "بدون مجموعة"}
                 </td>
                 <td className="px-4 py-3">
                   <CompactMetric

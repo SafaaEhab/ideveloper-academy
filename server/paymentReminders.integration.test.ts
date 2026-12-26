@@ -14,6 +14,7 @@ import {
   groups,
   instructors,
   studentCourses,
+  studentGroupMemberships,
   students,
 } from "../drizzle/schema";
 import { addDaysToDateKey, dateKeyInTimeZone } from "../shared/time";
@@ -75,6 +76,9 @@ suite("Admin payment reminders integration", () => {
     const id = Number(result[0].insertId);
     createdStudentIds.push(id);
     await db.insert(studentCourses).values({ studentId: id, course: "Python" });
+    await db
+      .insert(studentGroupMemberships)
+      .values({ studentId: id, groupId });
     return id;
   }
 
@@ -109,6 +113,9 @@ suite("Admin payment reminders integration", () => {
     if (!db) return;
     try {
       if (createdStudentIds.length > 0) {
+        await db
+          .delete(studentGroupMemberships)
+          .where(inArray(studentGroupMemberships.studentId, createdStudentIds));
         await db
           .delete(studentCourses)
           .where(inArray(studentCourses.studentId, createdStudentIds));

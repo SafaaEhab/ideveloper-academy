@@ -85,7 +85,9 @@ export default function AdminAnalytics() {
   const drilldown = trpc.admin.studentPerformance.useQuery(
     {
       studentId: drillStudent?.studentId ?? 0,
-      groupId: drillStudent?.groupId ?? undefined,
+      // With no group filter the report covers every group the student belongs
+      // to; when the admin filtered by a group, keep that scope.
+      groupId: groupId === "all" ? undefined : Number(groupId),
       from: range.from,
       to: range.to,
       limit: 1,
@@ -294,10 +296,17 @@ export default function AdminAnalytics() {
                 "أداء الطالب"}
             </DialogTitle>
             <DialogDescription>
-              {drilldown.data?.student.groupName ??
-                drillStudent?.groupName ??
-                "بدون مجموعة"}{" "}
-              · الحضور والواجب محسوبان من الحصص والسجلات داخل الفترة المحددة.
+              {(() => {
+                const groups =
+                  drilldown.data?.student.groups ??
+                  drillStudent?.groups ??
+                  [];
+                if (groups.length > 0) {
+                  return `${groups.map(group => group.name).join("، ")} · `;
+                }
+                return `${drilldown.data?.student.groupName ?? drillStudent?.groupName ?? "بدون مجموعة"} · `;
+              })()}
+              الحضور والواجب محسوبان من الحصص والسجلات داخل الفترة المحددة.
             </DialogDescription>
           </DialogHeader>
 

@@ -16,13 +16,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { trpc, LIVE_REFETCH_INTERVAL } from "@/lib/trpc";
-import { PHONE_VALIDATION_MESSAGE, validateOptionalPhone } from "@shared/validation";
-
-/** Admin phone inputs accept digits only; the shared validator still decides
- *  whether the result is a real Egyptian number. */
-function digitsOnly(value: string): string {
-  return value.replace(/\D/g, "").slice(0, 13);
-}
 import { DAY_LABELS_SHORT_AR, formatTimeRangeAr } from "@/lib/schedule";
 
 type InstructorRow = {
@@ -30,8 +23,8 @@ type InstructorRow = {
   userId: number;
   name: string;
   email: string;
-  phone: string | null;
-  title: string | null;
+  phone?: string | null;
+  title?: string | null;
   active: boolean;
   sessionCount: number;
   groups: { id: number; name: string }[];
@@ -41,7 +34,7 @@ type InstructorRow = {
     dayOfWeek: number;
     startTime: string;
     endTime: string;
-    location: string | null;
+    location?: string | null;
   }[];
 };
 
@@ -49,11 +42,9 @@ type Draft = {
   name: string;
   email: string;
   password: string;
-  phone: string;
-  title: string;
 };
 
-const emptyDraft: Draft = { name: "", email: "", password: "", phone: "", title: "" };
+const emptyDraft: Draft = { name: "", email: "", password: "" };
 const MIN_PASSWORD_LENGTH = 8;
 
 export default function InstructorsManager() {
@@ -104,8 +95,7 @@ export default function InstructorsManager() {
   const canCreate =
     draft.name.trim().length >= 2 &&
     /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(draft.email.trim()) &&
-    draft.password.length >= MIN_PASSWORD_LENGTH &&
-    validateOptionalPhone(draft.phone).ok;
+    draft.password.length >= MIN_PASSWORD_LENGTH;
 
   const startEdit = (instructor: InstructorRow) => {
     setEditing(instructor);
@@ -113,8 +103,6 @@ export default function InstructorsManager() {
       name: instructor.name,
       email: instructor.email,
       password: "",
-      phone: instructor.phone ?? "",
-      title: instructor.title ?? "",
     });
     setEditActive(instructor.active);
   };
@@ -129,17 +117,11 @@ export default function InstructorsManager() {
       toast.error(`كلمة المرور الجديدة تحتاج ${MIN_PASSWORD_LENGTH} أحرف على الأقل`);
       return;
     }
-    if (!validateOptionalPhone(editDraft.phone).ok) {
-      toast.error(PHONE_VALIDATION_MESSAGE);
-      return;
-    }
     updateInstructor.mutate({
       id: editing.id,
       name: editDraft.name.trim(),
       email: editDraft.email.trim(),
       password: editDraft.password ? editDraft.password : "",
-      phone: editDraft.phone.trim(),
-      title: editDraft.title.trim(),
       active: editActive,
     });
   };
@@ -149,8 +131,6 @@ export default function InstructorsManager() {
       id: instructor.id,
       name: instructor.name,
       email: instructor.email,
-      phone: instructor.phone ?? "",
-      title: instructor.title ?? "",
       active,
     });
   };
@@ -210,45 +190,6 @@ export default function InstructorsManager() {
                 تُستخدم لتسجيل الدخول من صفحة الدخول، وتُشفّر ولا يمكن عرضها مرة أخرى.
               </p>
             </div>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div>
-                <Label className="mb-2 block text-sm font-semibold" htmlFor="instructor-phone">
-                  الهاتف
-                </Label>
-                <Input
-                  id="instructor-phone"
-                  type="tel"
-                  inputMode="numeric"
-                  pattern="[0-9]*"
-                  autoComplete="tel"
-                  value={draft.phone}
-                  onChange={event =>
-                    setDraft({ ...draft, phone: digitsOnly(event.target.value) })
-                  }
-                  placeholder="اختياري — أرقام فقط"
-                  dir="ltr"
-                  aria-invalid={
-                    draft.phone.length > 0 && !validateOptionalPhone(draft.phone).ok
-                  }
-                />
-                {draft.phone.length > 0 && !validateOptionalPhone(draft.phone).ok ? (
-                  <p className="mt-1.5 text-xs text-destructive">
-                    {PHONE_VALIDATION_MESSAGE}
-                  </p>
-                ) : null}
-              </div>
-              <div>
-                <Label className="mb-2 block text-sm font-semibold" htmlFor="instructor-title">
-                  المادة التي يدرّسها
-                </Label>
-                <Input
-                  id="instructor-title"
-                  value={draft.title}
-                  onChange={event => setDraft({ ...draft, title: event.target.value })}
-                  placeholder="بايثون، الروبوتات…"
-                />
-              </div>
-            </div>
             <Button
               className="h-11 w-full rounded-xl"
               disabled={!canCreate || createInstructor.isPending}
@@ -257,8 +198,6 @@ export default function InstructorsManager() {
                   name: draft.name.trim(),
                   email: draft.email.trim(),
                   password: draft.password,
-                  phone: draft.phone.trim(),
-                  title: draft.title.trim(),
                 })
               }
             >
@@ -305,13 +244,9 @@ export default function InstructorsManager() {
                           <Badge variant={instructor.active ? "default" : "secondary"}>
                             {instructor.active ? "نشط" : "موقوف"}
                           </Badge>
-                          {instructor.title ? (
-                            <Badge variant="outline">{instructor.title}</Badge>
-                          ) : null}
                         </div>
                         <div className="mt-1 truncate text-sm text-muted-foreground" dir="ltr">
                           {instructor.email}
-                          {instructor.phone ? ` · ${instructor.phone}` : ""}
                         </div>
                         <div className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
                           <Users className="h-3.5 w-3.5" />
@@ -427,48 +362,6 @@ export default function InstructorsManager() {
                 onChange={event => setEditDraft({ ...editDraft, password: event.target.value })}
                 placeholder="اتركها فارغة للإبقاء على كلمة المرور الحالية"
               />
-            </div>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div>
-                <Label className="mb-2 block text-sm font-semibold" htmlFor="edit-phone">
-                  الهاتف
-                </Label>
-                <Input
-                  id="edit-phone"
-                  type="tel"
-                  inputMode="numeric"
-                  pattern="[0-9]*"
-                  autoComplete="tel"
-                  value={editDraft.phone}
-                  onChange={event =>
-                    setEditDraft({
-                      ...editDraft,
-                      phone: digitsOnly(event.target.value),
-                    })
-                  }
-                  dir="ltr"
-                  aria-invalid={
-                    editDraft.phone.length > 0 &&
-                    !validateOptionalPhone(editDraft.phone).ok
-                  }
-                />
-                {editDraft.phone.length > 0 &&
-                !validateOptionalPhone(editDraft.phone).ok ? (
-                  <p className="mt-1.5 text-xs text-destructive">
-                    {PHONE_VALIDATION_MESSAGE}
-                  </p>
-                ) : null}
-              </div>
-              <div>
-                <Label className="mb-2 block text-sm font-semibold" htmlFor="edit-title">
-                  المادة التي يدرّسها
-                </Label>
-                <Input
-                  id="edit-title"
-                  value={editDraft.title}
-                  onChange={event => setEditDraft({ ...editDraft, title: event.target.value })}
-                />
-              </div>
             </div>
             <label className="flex cursor-pointer items-center justify-between rounded-xl border border-border p-3 text-sm">
               <span>

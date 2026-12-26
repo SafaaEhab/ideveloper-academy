@@ -124,9 +124,10 @@ export function registerAssignmentFileRoutes(app: Express): void {
       const studentId = await readStudentSessionFromRequest(req);
       if (studentId != null) {
         const profile = await getStudentById(studentId, { activeOnly: true });
+        const studentGroupIds = profile?.groupIds ?? (profile?.groupId != null ? [profile.groupId] : []);
         if (
           profile &&
-          profile.groupId === row.assignment.groupId &&
+          studentGroupIds.includes(row.assignment.groupId) &&
           (profile.courses as string[]).includes(row.assignment.course) &&
           row.assignment.status === "published" &&
           row.assignment.active &&

@@ -28,7 +28,6 @@ import DashboardLayout from "@/components/DashboardLayout";
 import InstructorsManager from "@/components/InstructorsManager";
 import LeadsManager from "@/components/leads/LeadsManager";
 import PaymentRemindersPanel from "@/components/PaymentRemindersPanel";
-import WaitingListManager from "@/components/WaitingListManager";
 import ScheduleCalendar from "@/components/ScheduleCalendar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -79,7 +78,7 @@ type StudentForm = {
   name: string;
   email: string;
   phone: string;
-  groupId: string;
+  groupIds: number[];
   status: StudentStatus;
   courses: Course[];
   nextPaymentDate: string;
@@ -91,7 +90,7 @@ const EMPTY_STUDENT_FORM: StudentForm = {
   name: "",
   email: "",
   phone: "",
-  groupId: "",
+  groupIds: [],
   status: "active",
   courses: ["Python"],
   nextPaymentDate: "",
@@ -115,7 +114,6 @@ type AdminTab =
   | "analytics"
   | "students"
   | "instructors"
-  | "waitlist"
   | "schedule"
   | "courses"
   | "leads"
@@ -130,7 +128,6 @@ const ADMIN_TABS: AdminTab[] = [
   "analytics",
   "students",
   "instructors",
-  "waitlist",
   "schedule",
   "courses",
   "leads",
@@ -367,13 +364,34 @@ export default function Admin() {
         ? current.courses.filter(item => item !== course)
         : [...current.courses, course],
     }));
+  const toggleStudentGroup = (groupId: number) =>
+    setStudentForm(current => ({
+      ...current,
+      groupIds: current.groupIds.includes(groupId)
+        ? current.groupIds.filter(item => item !== groupId)
+        : [...current.groupIds, groupId],
+    }));
   const startStudentEdit = (student: any) => {
+    const memberGroups: { id: number }[] = Array.isArray(student.groups)
+      ? student.groups
+      : student.group
+        ? [student.group]
+        : [];
     setStudentId(student.id);
     setStudentForm({
       name: student.name,
       email: student.email || "",
       phone: student.phone || "",
-      groupId: student.groupId ? String(student.groupId) : "",
+      groupIds: Array.from(
+        new Set(
+          (memberGroups.length > 0
+            ? memberGroups.map(group => group.id)
+            : student.groupId
+              ? [student.groupId]
+              : []
+          ).filter((id: unknown): id is number => typeof id === "number"),
+        ),
+      ),
       status: student.status,
       courses: student.courses?.length ? student.courses : ["Python"],
       nextPaymentDate: student.nextPaymentDate ?? "",
@@ -393,7 +411,10 @@ export default function Admin() {
       (student: any) =>
         student.name?.toLowerCase().includes(term) ||
         student.phone?.includes(term) ||
-        student.accessCode?.toLowerCase().includes(term),
+        student.accessCode?.toLowerCase().includes(term) ||
+        (student.groups ?? (student.group ? [student.group] : [])).some(
+          (group: { name?: string }) => group.name?.toLowerCase().includes(term),
+        ),
     );
   }, [students.data, studentSearch]);
   const amountState = studentForm.nextPaymentDate
@@ -410,7 +431,10 @@ export default function Admin() {
     name: studentForm.name,
     email: studentForm.email,
     phone: studentForm.phone,
-    groupId: studentForm.groupId ? Number(studentForm.groupId) : null,
+    // `groupIds` is the multi-group contract; `groupId` mirrors the first choice
+    // for any older client still expecting the legacy single field.
+    groupId: studentForm.groupIds[0] ?? null,
+    groupIds: studentForm.groupIds,
     status: studentForm.status,
     courses: studentForm.courses,
     nextPaymentDate: studentForm.nextPaymentDate || null,
@@ -629,29 +653,52 @@ export default function Admin() {
                     </p>
                   )}
                 </Field>
-                <Field label="المجموعة">
-                  <Select
-                    value={studentForm.groupId || "none"}
-                    onValueChange={value =>
-                      setStudentForm({
-                        ...studentForm,
-                        groupId: value === "none" ? "" : value,
-                      })
-                    }
-                  >
-                    <SelectTrigger>
-                      <SelectValue placeholder="اختر المجموعة" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="none">بدون مجموعة</SelectItem>
-                      {groups.data?.map(group => (
-                        <SelectItem key={group.id} value={String(group.id)}>
-                          {group.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </Field>
+                <div>
+                  <Label className="mb-1 block text-sm font-semibold">
+                    المجموعات{" "}
+                    <span className="text-[11px] font-normal text-muted-foreground">
+                      (يمكن اختيار أكثر من مجموعة)
+                    </span>
+                  </Label>
+                  {groups.data?.length ? (
+                    <div className="grid max-h-44 grid-cols-1 gap-2 overflow-y-auto rounded-xl border border-border/70 bg-background/40 p-2 sm:grid-cols-2">
+                      {groups.data.map(group => {
+                        const checked = studentForm.groupIds.includes(group.id);
+                        return (
+                          <label
+                            key={group.id}
+                            className={`flex cursor-pointer items-center gap-2 rounded-xl border p-2.5 text-sm transition ${
+                              checked
+                                ? "border-primary/50 bg-primary/10"
+                                : "border-border/60 hover:border-primary/30"
+                            }`}
+                          >
+                            <Checkbox
+                              checked={checked}
+                              onCheckedChange={() => toggleStudentGroup(group.id)}
+                              aria-label={`عضوية ${group.name}`}
+                            />
+                            <span className="min-w-0 truncate">{group.name}</span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <p className="rounded-xl border border-dashed border-border px-3 py-2.5 text-xs text-muted-foreground">
+                      لا توجد مجموعات بعد — أنشئ مجموعة من جدول الحصص أولًا.
+                    </p>
+                  )}
+                  {studentForm.groupIds.length > 0 ? (
+                    <p className="mt-1.5 text-[11px] text-muted-foreground">
+                      الطالب عضو في {studentForm.groupIds.length}{" "}
+                      {studentForm.groupIds.length === 1 ? "مجموعة" : "مجموعات"} حالياً.
+                    </p>
+                  ) : (
+                    <p className="mt-1.5 text-[11px] text-muted-foreground">
+                      بدون مجموعة — يمكن تركه فارغاً أو اختيار مجموعة أو أكثر.
+                    </p>
+                  )}
+                </div>
                 {studentId ? (
                   <Field label="حالة الطالب">
                     <Select
@@ -850,8 +897,8 @@ export default function Admin() {
                   <Table>
                     <TableHeader>
                       <TableRow>
-                        <TableHead>الطالب</TableHead>
-                        <TableHead>المجموعة</TableHead>
+                        <TableHead>الطلاب</TableHead>
+                        <TableHead>المجموعات</TableHead>
                         <TableHead>الكورسات</TableHead>
                         <TableHead>الحالة</TableHead>
                       </TableRow>
@@ -915,7 +962,30 @@ export default function Admin() {
                               </div>
                             </div>
                           </TableCell>
-                          <TableCell className="text-sm">{student.group?.name || "بدون مجموعة"}</TableCell>
+                          <TableCell className="whitespace-normal">
+                            {(() => {
+                              const studentGroups: { id: number; name: string }[] =
+                                Array.isArray(student.groups) && student.groups.length
+                                  ? student.groups
+                                  : student.group
+                                    ? [student.group]
+                                    : [];
+                              return studentGroups.length ? (
+                                <div className="flex flex-wrap gap-1.5">
+                                  {studentGroups.map(group => (
+                                    <span
+                                      key={group.id}
+                                      className="inline-flex max-w-full items-center rounded-full border border-primary/25 bg-primary/10 px-2.5 py-0.5 text-[11px] font-semibold leading-5 text-primary"
+                                    >
+                                      <span className="truncate">{group.name}</span>
+                                    </span>
+                                  ))}
+                                </div>
+                              ) : (
+                                <span className="text-xs text-muted-foreground">بدون مجموعة</span>
+                              );
+                            })()}
+                          </TableCell>
                           <TableCell className="whitespace-normal">
                             <div className="flex flex-wrap items-center gap-1.5">
                               {student.courses?.length ? (
@@ -989,7 +1059,6 @@ export default function Admin() {
       )}
 
       {tab === "instructors" && <InstructorsManager />}
-      {tab === "waitlist" && <WaitingListManager />}
       {tab === "schedule" && <ScheduleCalendar />}
       {tab === "courses" && <CoursesManager />}
       {tab === "leads" && <LeadsManager />}

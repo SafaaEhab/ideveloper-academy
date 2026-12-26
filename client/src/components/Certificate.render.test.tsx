@@ -60,6 +60,35 @@ describe("Certificate", () => {
     );
   });
 
+  it("renders the attached STEM accredited logo in both the preview and print copy", async () => {
+    await act(async () => {
+      root.render(
+        <Certificate
+          studentName="Lina Adel Mohamed Abdelrahman"
+          courseName="Python"
+        />
+      );
+    });
+
+    const sheets = document.querySelectorAll(".idev-certificate");
+    expect(sheets).toHaveLength(2);
+    for (const sheet of sheets) {
+      const logo = sheet.querySelector("img.idev-certificate__stem") as HTMLImageElement | null;
+      expect(logo).not.toBeNull();
+      expect(logo?.getAttribute("alt")).toContain("STEM");
+      expect(logo?.getAttribute("src") ?? "").toMatch(/stem-accredited-logo/i);
+    }
+    // The old hand-drawn shield must not be rendered anymore.
+    expect(document.querySelector(".idev-certificate__shield")).toBeNull();
+    // Grade 10 / first-secondary students still have no certificate claim.
+    await act(async () => {
+      root.render(
+        <CertificateClaim studentName="طالب أولى بكالوريا" courseName="Grade10" complete={false} />
+      );
+    });
+    expect(document.body.textContent).not.toContain("شهادة إتمام");
+  });
+
   it("shows the completion panel only when the course is complete", async () => {
     await act(async () => {
       root.render(

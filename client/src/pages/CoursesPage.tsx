@@ -1,13 +1,10 @@
-import { useState } from "react";
 import { Link } from "wouter";
 import { ArrowUpLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import Reveal from "@/components/Reveal";
 import SiteLayout from "@/components/SiteLayout";
-import CourseWaitlistDialog from "@/components/CourseWaitlistDialog";
 import { useSpotlight } from "@/hooks/useSpotlight";
 import { COURSES } from "@/data/academyContent";
-import { buildCourseEnquiryLink } from "@/lib/contact";
 import { trpc } from "@/lib/trpc";
 
 /**
@@ -17,7 +14,6 @@ import { trpc } from "@/lib/trpc";
  */
 export default function CoursesPage() {
   const trackSpotlight = useSpotlight();
-  const [waitCourse, setWaitCourse] = useState<string | null>(null);
   const offerings = trpc.site.courses.useQuery(undefined, {
     retry: false,
     staleTime: 60_000,
@@ -25,9 +21,6 @@ export default function CoursesPage() {
   const statusByCourse = new Map(
     (offerings.data ?? []).map(item => [item.course, item.status]),
   );
-  // Same fallback as the home page: when the availability API is unreachable,
-  // keep the WhatsApp enquiry link instead of a disabled "Checking…" button.
-  const availabilityUnavailable = offerings.isError;
 
   return (
     <SiteLayout>
@@ -86,9 +79,9 @@ export default function CoursesPage() {
                       <h2 className="text-lg font-bold" dir={course.name ? "rtl" : "ltr"}>
                         {course.title}
                       </h2>
-                      {status && !availabilityUnavailable ? (
+                      {status ? (
                         <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary">
-                          {status === "live" ? "متاح" : status === "waiting_list" ? "قائمة انتظار" : "قريبًا"}
+                          {status === "live" ? "متاح" : "قريبًا"}
                         </span>
                       ) : null}
                     </div>
@@ -100,27 +93,15 @@ export default function CoursesPage() {
                       ))}
                     </div>
                     <p className="mt-4 flex-1 text-sm leading-7 text-muted-foreground">{course.description}</p>
-                    {status === "live" || availabilityUnavailable ? (
-                      <Button asChild className="mt-6 w-full rounded-full">
-                        <a
-                          href={buildCourseEnquiryLink(course.title)}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                        >
-                          احجز مكانك
-                        </a>
-                      </Button>
-                    ) : (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        className="mt-6 w-full rounded-full"
-                        disabled={!status}
-                        onClick={() => setWaitCourse(course.title)}
+                    <Button asChild className="mt-6 w-full rounded-full">
+                      <Link
+                        href={`/register?course=${encodeURIComponent(course.name ?? course.title)}`}
+                        aria-label={`اشترك الآن في ${course.title}`}
                       >
-                        {status ? "سجّل في قائمة الانتظار" : "جارٍ التحقق من التوفر…"}
-                      </Button>
-                    )}
+                        اشترك الآن
+                        <ArrowUpLeft className="ms-2 h-4 w-4" />
+                      </Link>
+                    </Button>
                   </div>
                 </article>
               </Reveal>
@@ -143,14 +124,6 @@ export default function CoursesPage() {
           </Reveal>
         </div>
       </section>
-
-      <CourseWaitlistDialog
-        open={waitCourse !== null}
-        onOpenChange={open => {
-          if (!open) setWaitCourse(null);
-        }}
-        course={waitCourse}
-      />
     </SiteLayout>
   );
 }

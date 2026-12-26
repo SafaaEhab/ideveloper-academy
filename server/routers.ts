@@ -19,8 +19,8 @@ import { notifyAdminAccessRequest } from "./_core/mailer";
 import { tryWriteAudit } from "./audit";
 import { checkRateLimit, rateLimitKey } from "./_core/password";
 import { cloudinaryConfigurationStatus, destroyImage, ownedPublicId, uploadImage } from "./_core/cloudinary";
-import { eq, inArray } from "drizzle-orm";
-import { getDb, getStudentByCode, getStudentById, insertStudentWithCourses, listAchievements, listGroups, listStudents, listArchivedStudents, listPaymentReminderCandidates, resolveStudentPaymentReminder, createAccessCode, deleteAchievement, getAchievement, insertAchievement, updateAchievement, listAnnouncements, getActiveAnnouncement, insertAnnouncement, updateAnnouncement, setOnlyAnnouncementEnabled, deleteAnnouncement, listGroupSessions, insertGroupSession, updateGroupSession, deleteGroupSession, deleteSessionsForGroup, listSessionExceptions, insertSessionException, deleteSessionException, listAdminInvites, addAdminInvite, removeAdminInvite, isAllowedAdminEmail, listAccessRequests, upsertAccessRequest, approveAccessRequest, deleteAccessRequest, createPendingAccount, getCredentialByEmail, listInstructors, getInstructor, createInstructorAccount, updateInstructorById, deleteInstructorById, listInstructorGroups, getGroupDetailForInstructor, isSessionAuthorizedForInstructor, isStudentInGroup, upsertEvaluation, listEvaluations, listCourseOfferings, updateCourseOffering, upsertWaitingListRequest, listWaitingListRequests, updateWaitingListStatus, getWaitingListRequest, deleteWaitingListRequest, upsertRegistrationRequest, listRegistrationRequests, countPendingRegistrationRequests, updateRegistrationStatus, approveRegistrationRequest, setStudentLessonCompletion, recordQuizAttempt, getStudentLearningRecord, createAssignment, getAssignment, updateAssignment, listAssignmentsForGroup, listGroupSubmissions, getSubmissionWithAssignment, getAssignmentFile, listAssignmentsForStudent, upsertAssignmentSubmission, gradeAssignmentSubmission, addAssignmentAttachment, listAssignmentAttachmentsForGroup, parseTargetStudentIds } from "./db";
+import { and, eq, inArray, isNull } from "drizzle-orm";
+import { getDb, getStudentByCode, getStudentById, insertStudentWithCourses, normalizeGroupIds, replaceStudentGroups, findInstructorSessionConflicts, listAchievements, listGroups, listStudents, listArchivedStudents, listPaymentReminderCandidates, resolveStudentPaymentReminder, createAccessCode, deleteAchievement, getAchievement, insertAchievement, updateAchievement, listAnnouncements, getActiveAnnouncement, insertAnnouncement, updateAnnouncement, setOnlyAnnouncementEnabled, deleteAnnouncement, listGroupSessions, insertGroupSession, updateGroupSession, deleteGroupSession, deleteSessionsForGroup, listSessionExceptions, insertSessionException, deleteSessionException, listAdminInvites, addAdminInvite, removeAdminInvite, isAllowedAdminEmail, listAccessRequests, upsertAccessRequest, approveAccessRequest, deleteAccessRequest, createPendingAccount, getCredentialByEmail, listInstructors, getInstructor, createInstructorAccount, updateInstructorById, deleteInstructorById, listInstructorGroups, getGroupDetailForInstructor, isSessionAuthorizedForInstructor, isStudentInGroup, upsertEvaluation, listEvaluations, listCourseOfferings, updateCourseOffering, upsertRegistrationRequest, listRegistrationRequests, countPendingRegistrationRequests, updateRegistrationStatus, approveRegistrationRequest, setStudentLessonCompletion, recordQuizAttempt, getStudentLearningRecord, createAssignment, getAssignment, updateAssignment, listAssignmentsForGroup, listGroupSubmissions, getSubmissionWithAssignment, getAssignmentFile, listAssignmentsForStudent, upsertAssignmentSubmission, gradeAssignmentSubmission, addAssignmentAttachment, listAssignmentAttachmentsForGroup, parseTargetStudentIds } from "./db";
 import {
   notifyAssignmentPublished,
   notifySubmissionReviewed,
@@ -42,6 +42,7 @@ import {
   registrationRequests,
   studentCourses,
   studentEvaluations,
+  studentGroupMemberships,
   studentProgress,
   students,
 } from "../drizzle/schema";
@@ -263,7 +264,17 @@ const instructorFormSchema = z.object({
     .email("اكتب بريدًا إلكترونيًا صحيحًا")
     .max(320),
   password: z.string().min(8, "استخدم 8 أحرف على الأقل").max(200),
-  phone: optionalPhoneSchema,
+  // Legacy optional profile columns. The admin UI no longer shows or sends
+  // them; when omitted the database keeps whatever the row already stores.
+  phone: z
+    .string()
+    .trim()
+    .max(40)
+    .refine(value => validateOptionalPhone(value).ok, {
+      message: PHONE_VALIDATION_MESSAGE,
+    })
+    .transform(value => normalizePhone(value))
+    .optional(),
   title: z.string().trim().max(120).optional().or(z.literal("")),
 });
 
@@ -280,8 +291,12 @@ const groupSessionFields = z.object({
   dayOfWeek: z.number().int().min(0).max(6),
   startTime: timeSchema,
   endTime: timeSchema,
+  // Kept as an optional legacy field: the admin form no longer shows or sends
+  // it, and an update that omits it leaves the stored value untouched.
   location: z.string().trim().max(120).optional().or(z.literal("")),
   notes: z.string().trim().max(200).optional().or(z.literal("")),
+  // Set only after the admin confirms a same-instructor overlap warning.
+  confirmConflict: z.boolean().optional(),
 });
 
 const endsAfterStart = (value: { startTime: string; endTime: string }) =>
@@ -547,14 +562,6 @@ const leadContactSchema = z.object({
   nextFollowUpDate: nullableLeadDateInput,
 });
 
-const waitingListSchema = z.object({
-  course: courseSchema,
-  name: z.string().trim().min(2, "اكتب اسمك").max(160),
-  phone: phoneSchema,
-  email: z.string().trim().toLowerCase().email("اكتب بريدًا إلكترونيًا صحيحًا").max(320).optional().or(z.literal("")),
-  note: z.string().trim().max(500).optional().or(z.literal("")),
-});
-
 const courseStatusSchema = z.enum(["live", "coming_soon", "waiting_list"]);
 
 const assignmentAttachmentInputSchema = z.object({
@@ -691,11 +698,20 @@ function resolveAssignmentTargets(
 async function loadGroupStudentDetails(groupId: number) {
   const db = await getDb();
   if (!db) return [];
+  // Only active, non-archived members are eligible for new assignments or
+  // targeted-assignment pickers. Students in several groups still appear once.
   const rows = await db
     .select({ student: students, course: studentCourses.course })
-    .from(students)
+    .from(studentGroupMemberships)
+    .innerJoin(students, eq(studentGroupMemberships.studentId, students.id))
     .leftJoin(studentCourses, eq(studentCourses.studentId, students.id))
-    .where(eq(students.groupId, groupId))
+    .where(
+      and(
+        eq(studentGroupMemberships.groupId, groupId),
+        eq(students.status, "active"),
+        isNull(students.archivedAt),
+      ),
+    )
     .orderBy(students.name);
   const byId = new Map<number, { id: number; name: string; courses: any[] }>();
   for (const row of rows) {
@@ -704,7 +720,7 @@ async function loadGroupStudentDetails(groupId: number) {
       name: row.student.name,
       courses: [],
     };
-    if (row.course) entry.courses.push(row.course);
+    if (row.course && !entry.courses.includes(row.course)) entry.courses.push(row.course);
     byId.set(row.student.id, entry);
   }
   return Array.from(byId.values());
@@ -942,14 +958,16 @@ export const appRouter = router({
         } as const;
       }),
     assignments: studentProcedure.query(async ({ ctx }) => {
-      if (ctx.student.groupId != null) {
-        await syncCurriculumHomeworkForGroup(ctx.student.groupId).catch(
-          () => undefined,
-        );
-      }
+      const studentGroupIds = ctx.student.groupIds ?? [];
+      await Promise.all(
+        studentGroupIds.map(groupId =>
+          syncCurriculumHomeworkForGroup(groupId).catch(() => undefined),
+        ),
+      );
       const rows = await listAssignmentsForStudent({
         id: ctx.student.id,
         groupId: ctx.student.groupId,
+        groupIds: studentGroupIds,
         courses: ctx.student.courses,
       });
       return rows.map(row => {
@@ -994,6 +1012,7 @@ export const appRouter = router({
         const rows = await listAssignmentsForStudent({
           id: ctx.student.id,
           groupId: ctx.student.groupId,
+          groupIds: ctx.student.groupIds ?? [],
           courses: ctx.student.courses,
         });
         const match = rows.find(row => row.assignment.id === input.assignmentId);
@@ -1143,24 +1162,6 @@ export const appRouter = router({
           status: lead.status,
           syncStatus: lead.googleSheetSyncStatus,
         } as const;
-      }),
-    joinWaitingList: publicProcedure
-      .input(waitingListSchema)
-      .mutation(async ({ input, ctx }) => {
-        if (!checkRateLimit(rateLimitKey(ctx.req, "waiting-list"), 8)) {
-          throw new TRPCError({
-            code: "TOO_MANY_REQUESTS",
-            message: "طلبات كثيرة جدًا. جرّب مرة أخرى بعد قليل.",
-          });
-        }
-        const result = await upsertWaitingListRequest({
-          course: input.course,
-          name: input.name,
-          phone: input.phone,
-          email: input.email,
-          note: input.note,
-        });
-        return { success: true, id: result.id, duplicate: result.duplicate } as const;
       }),
     // Open to anyone, but rate limited so the endpoint cannot be used to spray
     // the owner's inbox or to grind through password hashes. The request is saved
@@ -1338,7 +1339,35 @@ export const appRouter = router({
       // The calendar rows and their one-off exceptions have nowhere to point now.
       await deleteSessionsForGroup(input.id);
       await db.transaction(async tx => {
-        await tx.update(students).set({ groupId: null }).where(eq(students.groupId, input.id));
+        // Remove the group's memberships without touching the students. The
+        // legacy column is repointed to the student's next remaining group.
+        const membershipRows = await tx
+          .select({ studentId: studentGroupMemberships.studentId })
+          .from(studentGroupMemberships)
+          .where(eq(studentGroupMemberships.groupId, input.id));
+        const legacyRows = await tx
+          .select({ studentId: students.id })
+          .from(students)
+          .where(eq(students.groupId, input.id));
+        const affectedIds = Array.from(
+          new Set([
+            ...membershipRows.map(row => row.studentId),
+            ...legacyRows.map(row => row.studentId),
+          ]),
+        );
+        await tx
+          .delete(studentGroupMemberships)
+          .where(eq(studentGroupMemberships.groupId, input.id));
+        for (const studentId of affectedIds) {
+          const remaining = await tx
+            .select({ groupId: studentGroupMemberships.groupId })
+            .from(studentGroupMemberships)
+            .where(eq(studentGroupMemberships.studentId, studentId));
+          await tx
+            .update(students)
+            .set({ groupId: remaining[0]?.groupId ?? null })
+            .where(eq(students.id, studentId));
+        }
         // The group's assignments and their submissions/files go with it; keeping
         // them would leave rows pointing at a group that no longer exists.
         const ownedAssignments = await tx
@@ -1369,7 +1398,10 @@ export const appRouter = router({
           name: z.string().min(2),
           email: z.string().email().optional().or(z.literal("")),
           phone: phoneSchema,
+          // `groupId` stays accepted for older clients; `groupIds` is the
+          // many-to-many shape the admin screen now sends.
           groupId: z.number().nullable().optional(),
+          groupIds: z.array(z.number().int().positive()).max(50).optional(),
           courses: z.array(courseSchema).min(1),
           nextPaymentDate: paymentReminderDateInputSchema,
           nextPaymentAmountMinor: paymentReminderAmountInputSchema,
@@ -1380,12 +1412,20 @@ export const appRouter = router({
         const db = await getDb(); if (!db) throw new Error("تعذّر الاتصال بقاعدة البيانات. جرّب مرة أخرى.");
         const accessCode = await createAccessCode();
         const reminder = normalizeReminderFields(input);
+        const groupIds = normalizeGroupIds(
+          input.groupIds !== undefined
+            ? input.groupIds
+            : input.groupId != null
+              ? [input.groupId]
+              : [],
+        );
         await db.transaction(tx =>
           insertStudentWithCourses(tx, {
             name: input.name,
             email: input.email || null,
             phone: input.phone,
-            groupId: input.groupId ?? null,
+            groupId: groupIds[0] ?? null,
+            groupIds,
             courses: input.courses,
             ...(reminder ?? {}),
           }, accessCode),
@@ -1400,6 +1440,7 @@ export const appRouter = router({
           email: z.string().email().optional().or(z.literal("")),
           phone: phoneSchema,
           groupId: z.number().nullable().optional(),
+          groupIds: z.array(z.number().int().positive()).max(50).optional(),
           status: z.enum(["active", "paused"]),
           courses: z.array(courseSchema).min(1),
           nextPaymentDate: paymentReminderDateInputSchema,
@@ -1410,17 +1451,28 @@ export const appRouter = router({
       .mutation(async ({ input }) => {
         const db = await getDb(); if (!db) throw new Error("تعذّر الاتصال بقاعدة البيانات. جرّب مرة أخرى.");
         const reminder = normalizeReminderFields(input);
+        const groupIds = normalizeGroupIds(
+          input.groupIds !== undefined
+            ? input.groupIds
+            : input.groupId != null
+              ? [input.groupId]
+              : [],
+        );
         const values: Partial<typeof students.$inferInsert> = {
           name: input.name,
           email: input.email || null,
           phone: input.phone,
-          groupId: input.groupId ?? null,
+          // Legacy column mirrors the first membership for older clients.
+          groupId: groupIds[0] ?? null,
           status: input.status,
           ...(reminder ?? {}),
         };
-        await db.update(students).set(values).where(eq(students.id, input.id));
-        await db.delete(studentCourses).where(eq(studentCourses.studentId, input.id));
-        await db.insert(studentCourses).values(input.courses.map(course => ({ studentId: input.id, course })));
+        await db.transaction(async tx => {
+          await tx.update(students).set(values).where(eq(students.id, input.id));
+          await tx.delete(studentCourses).where(eq(studentCourses.studentId, input.id));
+          await tx.insert(studentCourses).values(input.courses.map(course => ({ studentId: input.id, course })));
+          await replaceStudentGroups(tx, input.id, groupIds);
+        });
         return { success: true };
       }),
     // Student deletion is soft archive: financial rows, submissions, grades and
@@ -1593,7 +1645,7 @@ export const appRouter = router({
         await updateCourseOffering(input.course, input.status);
         return { success: true };
       }),
-    // ── Registration requests + waiting list ────────────────────────────────
+    // ── Registration requests ───────────────────────────────────────────────
     registrationRequests: adminProcedure
       .input(z.object({ status: z.enum(["pending", "contacted", "approved", "rejected"]).optional() }).optional())
       .query(({ input }) => listRegistrationRequests(input?.status ?? null)),
@@ -1614,48 +1666,6 @@ export const appRouter = router({
             message: error instanceof Error ? error.message : "تعذّر اعتماد الطلب",
           });
         }
-      }),
-    waitingList: adminProcedure.query(() => listWaitingListRequests()),
-    updateWaitingListStatus: adminProcedure
-      .input(z.object({ id: z.number().int().positive(), status: z.enum(["pending", "contacted", "enrolled"]) }))
-      .mutation(async ({ input }) => {
-        await updateWaitingListStatus(input.id, input.status);
-        return { success: true };
-      }),
-    /**
-     * Removes a waiting-list request. The caller must repeat the request's own
-     * name, so a stray click or a stale row id cannot delete a real family's
-     * request. An enrolled request is history and is not deletable here.
-     */
-    deleteWaitingList: adminProcedure
-      .input(z.object({ id: z.number().int().positive(), confirmName: z.string().trim().min(1) }))
-      .mutation(async ({ input, ctx }) => {
-        const entry = await getWaitingListRequest(input.id);
-        if (!entry) {
-          throw new TRPCError({ code: "NOT_FOUND", message: "طلب قائمة الانتظار غير موجود" });
-        }
-        if (entry.status === "enrolled") {
-          throw new TRPCError({
-            code: "BAD_REQUEST",
-            message: "لا يمكن حذف طلب تم تسجيله. احتفظ به للسجل.",
-          });
-        }
-        if (entry.name.trim() !== input.confirmName.trim()) {
-          throw new TRPCError({
-            code: "BAD_REQUEST",
-            message: "اسم التأكيد لا يطابق اسم الطلب.",
-          });
-        }
-        await deleteWaitingListRequest(entry.id);
-        await tryWriteAudit({
-          actorUserId: ctx.user.id,
-          action: "waitlist.deleted",
-          entityType: "course_waiting_list",
-          entityId: entry.id,
-          metadata: { course: entry.course, status: entry.status },
-          ipAddress: ctx.req.ip ?? null,
-        });
-        return { success: true };
       }),
     // ── Achievements ─────────────────────────────────────────────────────────
     achievements: adminProcedure.query(() => listAchievements()),
@@ -1714,16 +1724,41 @@ export const appRouter = router({
       .query(({ input }) => listSessionExceptions(input.from, input.to)),
     createGroupSession: adminProcedure.input(groupSessionSchema).mutation(async ({ input }) => {
       await assertAssignableInstructor(input.instructorId);
+      const conflicts = await findInstructorSessionConflicts({
+        instructorId: input.instructorId ?? null,
+        groupId: input.groupId,
+        dayOfWeek: input.dayOfWeek,
+        startTime: input.startTime,
+        endTime: input.endTime,
+      });
+      if (conflicts.length > 0 && !input.confirmConflict) {
+        return { success: false as const, conflicts };
+      }
       const id = await insertGroupSession(groupSessionValues(input));
-      return { success: true, id };
+      return { success: true as const, id };
     }),
     updateGroupSession: adminProcedure
       .input(updateGroupSessionSchema)
       .mutation(async ({ input }) => {
-        const { id, ...rest } = input;
+        const { id, confirmConflict: _confirmConflict, ...rest } = input;
         await assertAssignableInstructor(input.instructorId);
-        await updateGroupSession(id, groupSessionValues(rest));
-        return { success: true };
+        const conflicts = await findInstructorSessionConflicts({
+          instructorId: input.instructorId ?? null,
+          groupId: input.groupId,
+          dayOfWeek: input.dayOfWeek,
+          startTime: input.startTime,
+          endTime: input.endTime,
+          excludeSessionId: id,
+        });
+        if (conflicts.length > 0 && !input.confirmConflict) {
+          return { success: false as const, conflicts };
+        }
+        const values: Partial<typeof groupSessions.$inferInsert> = groupSessionValues(rest);
+        // The admin form no longer carries the legacy room field; leaving it
+        // out of an update preserves whatever the database already stores.
+        if (rest.location === undefined) delete values.location;
+        await updateGroupSession(id, values);
+        return { success: true as const };
       }),
     deleteGroupSession: adminProcedure.input(z.object({ id: z.number() })).mutation(async ({ input }) => {
       await deleteGroupSession(input.id);
@@ -1791,8 +1826,8 @@ export const appRouter = router({
           await updateInstructorById(id, {
             name,
             email,
-            phone: phone ?? null,
-            title: title ?? null,
+            ...(phone !== undefined ? { phone: phone || null } : {}),
+            ...(title !== undefined ? { title: title || null } : {}),
             active,
             password: password ? password : undefined,
           });

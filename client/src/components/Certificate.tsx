@@ -7,6 +7,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import sealImage from "@/assets/certificate-seal.jpg";
+import stemLogoImage from "@/assets/stem-accredited-logo-2026-12-26.png";
 import "./Certificate.css";
 
 /**
@@ -189,21 +190,12 @@ function CertificateArtwork({ studentName, courseName }: CertificateProps) {
         />
       </svg>
 
-      <svg
-        className="idev-certificate__shield"
-        viewBox="0 0 70 100"
-        aria-hidden="true"
-        focusable="false"
-      >
-        <path d="M0 0H70V75L35 100L0 75Z" fill="#c9473f" />
-        <path d="M0 0H70V10H0Z" fill="#1f4a96" />
-        <circle cx="35" cy="22" r="13" fill="#1f4a96" />
-        <path
-          d="M8 42L35 58L62 42V54L35 70L8 54Z M8 62L35 78L62 62V70L35 86L8 70Z"
-          fill="#fff"
-          opacity=".9"
-        />
-      </svg>
+      <img
+        className="idev-certificate__stem"
+        src={stemLogoImage}
+        alt="STEM.ORG Accredited Educational Program"
+        draggable={false}
+      />
 
       <h1>CERTIFICATE</h1>
       <h2>OF ACHIEVEMENT</h2>

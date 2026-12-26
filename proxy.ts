@@ -17,6 +17,9 @@ const KNOWN_STATIC_ROUTES = new Set([
   "/",
   "/courses",
   "/register",
+  // Legacy waiting-list links land on «اشترك الآن» via the client redirect.
+  "/waitlist",
+  "/waiting-list",
   "/terms",
   "/privacy",
   "/login",

@@ -1,7 +1,7 @@
-import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lte, ne, or } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, ne, or } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
 import { createHash, randomUUID } from "node:crypto";
-import { InsertUser, users, groups, groupSessions, sessionExceptions, students, studentCourses, achievements, announcements, userCredentials, adminInvites, accessRequests, instructors, studentEvaluations, CourseName, type AttendanceState, type HomeworkState, type Instructor, curriculumCurricula, curriculumLessons, studentProgress, type CurriculumCurriculum, type CurriculumLesson, type StudentProgress, courseOfferings, courseWaitingList, registrationRequests, quizAttempts, assignments, assignmentSubmissions, assignmentFiles, assignmentAttachments, type CourseOffering, type CourseOfferingStatus, type RegistrationRequest, type RegistrationStatus, type Assignment, type AssignmentSubmission, type AssignmentAttachment } from "../drizzle/schema";
+import { InsertUser, users, groups, groupSessions, sessionExceptions, students, studentCourses, studentGroupMemberships, achievements, announcements, userCredentials, adminInvites, accessRequests, instructors, studentEvaluations, CourseName, type AttendanceState, type HomeworkState, type Instructor, curriculumCurricula, curriculumLessons, studentProgress, type CurriculumCurriculum, type CurriculumLesson, type StudentProgress, courseOfferings, registrationRequests, quizAttempts, assignments, assignmentSubmissions, assignmentFiles, assignmentAttachments, type CourseOffering, type CourseOfferingStatus, type RegistrationRequest, type RegistrationStatus, type Assignment, type AssignmentSubmission, type AssignmentAttachment } from "../drizzle/schema";
 export type { AttendanceState, HomeworkState, Instructor, CurriculumCurriculum, CurriculumLesson, StudentProgress, CourseOffering, CourseOfferingStatus, RegistrationRequest, RegistrationStatus, Assignment, AssignmentSubmission, AssignmentAttachment } from "../drizzle/schema";
 import { ENV } from "./_core/env";
 import { readAnnouncement, type ParsedAnnouncement } from "./announcement";
@@ -27,6 +27,93 @@ export type DbTransaction = Parameters<
   Parameters<NonNullable<Awaited<ReturnType<typeof getDb>>>["transaction"]>[0]
 >[0];
 
+/** Deduplicates positive integer group ids while keeping the caller's order. */
+export function normalizeGroupIds(
+  groupIds: ReadonlyArray<number | null | undefined> | null | undefined,
+): number[] {
+  const seen = new Set<number>();
+  const result: number[] = [];
+  for (const value of groupIds ?? []) {
+    if (typeof value !== "number" || !Number.isInteger(value) || value <= 0) continue;
+    if (seen.has(value)) continue;
+    seen.add(value);
+    result.push(value);
+  }
+  return result;
+}
+
+export type StudentGroupSummary = {
+  id: number;
+  name: string;
+  level: string | null;
+};
+
+/**
+ * All groups for the given students, read from the join table. Rows that only
+ * still carry the legacy `students.groupId` (pre-migration / raw inserts) are
+ * included as a fallback so no membership can disappear mid-rollout.
+ */
+export async function getStudentGroupMap(
+  studentIds: number[],
+): Promise<Map<number, StudentGroupSummary[]>> {
+  const map = new Map<number, StudentGroupSummary[]>();
+  const ids = normalizeGroupIds(studentIds);
+  if (ids.length === 0) return map;
+  const db = await getDb();
+  if (!db) return map;
+
+  const membershipRows = await db
+    .select({
+      studentId: studentGroupMemberships.studentId,
+      group: { id: groups.id, name: groups.name, level: groups.level },
+    })
+    .from(studentGroupMemberships)
+    .innerJoin(groups, eq(studentGroupMemberships.groupId, groups.id))
+    .where(inArray(studentGroupMemberships.studentId, ids))
+    .orderBy(asc(groups.name), asc(groups.id));
+  for (const row of membershipRows) {
+    const list = map.get(row.studentId) ?? [];
+    if (!list.some(group => group.id === row.group.id)) list.push(row.group);
+    map.set(row.studentId, list);
+  }
+
+  const missing = ids.filter(id => !map.has(id));
+  if (missing.length > 0) {
+    const legacyRows = await db
+      .select({
+        studentId: students.id,
+        group: { id: groups.id, name: groups.name, level: groups.level },
+      })
+      .from(students)
+      .innerJoin(groups, eq(students.groupId, groups.id))
+      .where(inArray(students.id, missing));
+    for (const row of legacyRows) {
+      const list = map.get(row.studentId) ?? [];
+      if (!list.some(group => group.id === row.group.id)) list.push(row.group);
+      map.set(row.studentId, list);
+    }
+  }
+  return map;
+}
+
+/** Replaces a student's group memberships inside an existing transaction. */
+export async function replaceStudentGroups(
+  tx: DbTransaction,
+  studentId: number,
+  groupIds: ReadonlyArray<number | null | undefined>,
+): Promise<number[]> {
+  const unique = normalizeGroupIds(groupIds);
+  await tx
+    .delete(studentGroupMemberships)
+    .where(eq(studentGroupMemberships.studentId, studentId));
+  if (unique.length > 0) {
+    await tx
+      .insert(studentGroupMemberships)
+      .values(unique.map(groupId => ({ studentId, groupId })));
+  }
+  return unique;
+}
+
 /**
  * The one place that knows how to create a student and enrol them. Both the
  * admin's "Add student" screen and lead conversion use it, so access codes and
@@ -38,7 +125,10 @@ export async function insertStudentWithCourses(
     name: string;
     email?: string | null;
     phone?: string | null;
+    /** Legacy single-group input, kept for older callers. */
     groupId?: number | null;
+    /** The full set of groups the student belongs to. */
+    groupIds?: ReadonlyArray<number | null | undefined>;
     courses: CourseName[];
     status?: "active" | "paused";
     nextPaymentDate?: string | null;
@@ -47,11 +137,19 @@ export async function insertStudentWithCourses(
   },
   accessCode: string,
 ): Promise<number> {
+  const groupIds = normalizeGroupIds(
+    values.groupIds !== undefined
+      ? values.groupIds
+      : values.groupId != null
+        ? [values.groupId]
+        : [],
+  );
   const result = await tx.insert(students).values({
     name: values.name,
     email: values.email || null,
     phone: values.phone || null,
-    groupId: values.groupId ?? null,
+    // Legacy column mirrors the first membership for older clients.
+    groupId: groupIds[0] ?? null,
     accessCode,
     status: values.status ?? "active",
     nextPaymentDate: values.nextPaymentDate || null,
@@ -67,6 +165,11 @@ export async function insertStudentWithCourses(
     await tx
       .insert(studentCourses)
       .values(values.courses.map(course => ({ studentId, course })));
+  }
+  if (groupIds.length > 0) {
+    await tx
+      .insert(studentGroupMemberships)
+      .values(groupIds.map(groupId => ({ studentId, groupId })));
   }
   return studentId;
 }
@@ -515,16 +618,17 @@ export async function listInstructorGroups(instructorId: number) {
 
   const groupIds = Array.from(byGroup.keys());
   const studentRows = await db
-    .select({ student: students, course: studentCourses.course })
-    .from(students)
+    .select({ membershipGroupId: studentGroupMemberships.groupId, student: students, course: studentCourses.course })
+    .from(studentGroupMemberships)
+    .innerJoin(students, eq(studentGroupMemberships.studentId, students.id))
     .leftJoin(studentCourses, eq(students.id, studentCourses.studentId))
-    .where(and(inArray(students.groupId, groupIds), isNull(students.archivedAt)));
+    .where(and(inArray(studentGroupMemberships.groupId, groupIds), isNull(students.archivedAt)));
   // Join per course duplicates student rows, so one student is counted once by
   // id while their courses accumulate into the group's course set.
   const studentIdsByGroup = new Map<number, Set<number>>();
   const courseSetByGroup = new Map<number, Set<CourseName>>();
   for (const row of studentRows) {
-    const groupId = row.student.groupId;
+    const groupId = row.membershipGroupId;
     if (!groupId || !byGroup.has(groupId)) continue;
     const ids = studentIdsByGroup.get(groupId) ?? new Set<number>();
     ids.add(row.student.id);
@@ -574,9 +678,16 @@ export async function getGroupDetailForInstructor(instructorId: number, groupId:
 
   const studentRows = await db
     .select({ student: students, course: studentCourses.course })
-    .from(students)
+    .from(studentGroupMemberships)
+    .innerJoin(students, eq(studentGroupMemberships.studentId, students.id))
     .leftJoin(studentCourses, eq(students.id, studentCourses.studentId))
-    .where(and(eq(students.groupId, groupId), eq(students.status, "active"), isNull(students.archivedAt)))
+    .where(
+      and(
+        eq(studentGroupMemberships.groupId, groupId),
+        eq(students.status, "active"),
+        isNull(students.archivedAt),
+      ),
+    )
     .orderBy(asc(students.name));
 
   // One-off changes matter to the instructor too: a cancelled week should not
@@ -641,16 +752,87 @@ export async function isSessionAuthorizedForInstructor(instructorId: number, ses
   return assigned.length > 0;
 }
 
-/** Confirms the student actually sits in the session's group. */
+/** Confirms the student is a member of the session's group (any of its groups). */
 export async function isStudentInGroup(studentId: number, groupId: number): Promise<boolean> {
   const db = await getDb(); if (!db) return false;
   const rows = await db
-    .select({ id: students.id, groupId: students.groupId })
-    .from(students)
-    .where(eq(students.id, studentId))
+    .select({ id: studentGroupMemberships.id })
+    .from(studentGroupMemberships)
+    .where(
+      and(
+        eq(studentGroupMemberships.studentId, studentId),
+        eq(studentGroupMemberships.groupId, groupId),
+      ),
+    )
     .limit(1);
-  const student = rows[0];
-  return Boolean(student && student.groupId === groupId);
+  if (rows.length > 0) return true;
+  // Transitional fallback for a legacy row that predates the backfill.
+  const legacy = await db
+    .select({ id: students.id })
+    .from(students)
+    .where(and(eq(students.id, studentId), eq(students.groupId, groupId)))
+    .limit(1);
+  return legacy.length > 0;
+}
+
+export type InstructorSessionConflict = {
+  instructorId: number;
+  instructorName: string;
+  groupId: number;
+  groupName: string;
+  dayOfWeek: number;
+  startTime: string;
+  endTime: string;
+  sessionId: number;
+};
+
+/**
+ * Other groups taught by the same instructor whose weekly slot overlaps the
+ * proposed one on the same weekday. Touching endpoints (17:00–18:00 followed by
+ * 18:00–19:00) are not conflicts; the group being edited is excluded as a whole.
+ */
+export async function findInstructorSessionConflicts(input: {
+  instructorId: number | null | undefined;
+  groupId: number;
+  dayOfWeek: number;
+  startTime: string;
+  endTime: string;
+  excludeSessionId?: number | null;
+}): Promise<InstructorSessionConflict[]> {
+  if (input.instructorId == null) return [];
+  const db = await getDb();
+  if (!db) return [];
+  const conditions = [
+    eq(groupSessions.instructorId, input.instructorId),
+    eq(groupSessions.dayOfWeek, input.dayOfWeek),
+    ne(groupSessions.groupId, input.groupId),
+    lt(groupSessions.startTime, input.endTime),
+    gt(groupSessions.endTime, input.startTime),
+  ];
+  if (input.excludeSessionId != null) {
+    conditions.push(ne(groupSessions.id, input.excludeSessionId));
+  }
+  const rows = await db
+    .select({
+      session: groupSessions,
+      groupName: groups.name,
+      instructorName: instructors.name,
+    })
+    .from(groupSessions)
+    .innerJoin(groups, eq(groupSessions.groupId, groups.id))
+    .leftJoin(instructors, eq(groupSessions.instructorId, instructors.id))
+    .where(and(...conditions))
+    .orderBy(asc(groupSessions.startTime), asc(groupSessions.id));
+  return rows.map(row => ({
+    instructorId: input.instructorId as number,
+    instructorName: row.instructorName ?? "المدرّب",
+    groupId: row.session.groupId,
+    groupName: row.groupName,
+    dayOfWeek: row.session.dayOfWeek,
+    startTime: row.session.startTime,
+    endTime: row.session.endTime,
+    sessionId: row.session.id,
+  }));
 }
 
 /** Writes one evaluation row, updating in place when the triple already exists. */
@@ -712,11 +894,14 @@ export async function listEvaluations(options: {
   const db = await getDb(); if (!db) return [];
   const conditions = [];
   if (options.studentId != null) conditions.push(eq(studentEvaluations.studentId, options.studentId));
-  if (options.groupId != null) conditions.push(eq(students.groupId, options.groupId));
+  // Scope by the session's own group: a student's historical rows stay with
+  // the group whose session recorded them, even if the student joined others.
+  if (options.groupId != null) conditions.push(eq(groupSessions.groupId, options.groupId));
   return db
     .select({ evaluation: studentEvaluations, studentName: students.name })
     .from(studentEvaluations)
     .innerJoin(students, eq(studentEvaluations.studentId, students.id))
+    .innerJoin(groupSessions, eq(studentEvaluations.sessionId, groupSessions.id))
     .where(conditions.length > 0 ? and(...conditions) : undefined)
     .orderBy(desc(studentEvaluations.dateKey), asc(studentEvaluations.sessionId), asc(studentEvaluations.id));
 }
@@ -945,28 +1130,37 @@ export async function upsertCredential(values: {
     });
 }
 
-export async function listStudents() {
+async function listStudentsWithGroups(archived: boolean) {
   const db = await getDb(); if (!db) return [];
-  const rows = await db.select({ student: students, group: groups, course: studentCourses.course }).from(students).leftJoin(groups, eq(students.groupId, groups.id)).leftJoin(studentCourses, eq(students.id, studentCourses.studentId)).where(isNull(students.archivedAt));
+  const rows = await db
+    .select({ student: students, course: studentCourses.course })
+    .from(students)
+    .leftJoin(studentCourses, eq(students.id, studentCourses.studentId))
+    .where(archived ? isNotNull(students.archivedAt) : isNull(students.archivedAt));
   const byId = new Map<number, any>();
   for (const row of rows) {
-    const existing = byId.get(row.student.id) ?? { ...row.student, group: row.group, courses: [] as CourseName[] };
-    if (row.course) existing.courses.push(row.course);
+    const existing = byId.get(row.student.id) ?? { ...row.student, courses: [] as CourseName[] };
+    if (row.course && !existing.courses.includes(row.course)) existing.courses.push(row.course);
     byId.set(row.student.id, existing);
   }
-  return Array.from(byId.values());
+  const studentsList = Array.from(byId.values());
+  const groupMap = await getStudentGroupMap(studentsList.map(student => student.id as number));
+  for (const student of studentsList) {
+    const memberGroups = groupMap.get(student.id) ?? [];
+    student.groups = memberGroups;
+    // Compatibility for older admin clients: `group` is the first membership.
+    student.group = memberGroups[0] ?? null;
+    student.groupIds = memberGroups.map((group: StudentGroupSummary) => group.id);
+  }
+  return studentsList;
+}
+
+export async function listStudents() {
+  return listStudentsWithGroups(false);
 }
 
 export async function listArchivedStudents() {
-  const db = await getDb(); if (!db) return [];
-  const rows = await db.select({ student: students, group: groups, course: studentCourses.course }).from(students).leftJoin(groups, eq(students.groupId, groups.id)).leftJoin(studentCourses, eq(students.id, studentCourses.studentId)).where(isNotNull(students.archivedAt));
-  const byId = new Map<number, any>();
-  for (const row of rows) {
-    const existing = byId.get(row.student.id) ?? { ...row.student, group: row.group, courses: [] as CourseName[] };
-    if (row.course) existing.courses.push(row.course);
-    byId.set(row.student.id, existing);
-  }
-  return Array.from(byId.values());
+  return listStudentsWithGroups(true);
 }
 
 export async function listGroups() {
@@ -1178,13 +1372,20 @@ export async function createAccessCode() {
 export async function getStudentByCode(accessCode: string) {
   const normalizedCode = accessCode.trim().toUpperCase();
   const db = await getDb(); if (!db) return null;
-  const result = await db.select({ student: students, group: groups, course: studentCourses.course })
+  const result = await db.select({ student: students, course: studentCourses.course })
     .from(students)
-    .leftJoin(groups, eq(students.groupId, groups.id))
     .leftJoin(studentCourses, eq(students.id, studentCourses.studentId))
     .where(and(eq(students.accessCode, normalizedCode), eq(students.status, "active"), isNull(students.archivedAt)));
   if (!result.length) return null;
-  return { ...publicStudentFields(result[0].student), group: result[0].group, courses: result.map(row => row.course).filter(Boolean) as CourseName[] };
+  const groupMap = await getStudentGroupMap([result[0].student.id]);
+  const memberGroups = groupMap.get(result[0].student.id) ?? [];
+  return {
+    ...publicStudentFields(result[0].student),
+    group: memberGroups[0] ?? null,
+    groups: memberGroups,
+    groupIds: memberGroups.map(group => group.id),
+    courses: result.map(row => row.course).filter(Boolean) as CourseName[],
+  };
 }
 
 /** Reminder amounts/dates are admin-only; portal/instructor payloads omit them. */
@@ -1210,9 +1411,8 @@ function publicStudentFields<T extends {
 export async function getStudentById(id: number, options: { activeOnly?: boolean } = {}) {
   const db = await getDb(); if (!db) return null;
   const result = await db
-    .select({ student: students, group: groups, course: studentCourses.course })
+    .select({ student: students, course: studentCourses.course })
     .from(students)
-    .leftJoin(groups, eq(students.groupId, groups.id))
     .leftJoin(studentCourses, eq(students.id, studentCourses.studentId))
     .where(
       options.activeOnly
@@ -1220,9 +1420,13 @@ export async function getStudentById(id: number, options: { activeOnly?: boolean
         : eq(students.id, id),
     );
   if (!result.length) return null;
+  const groupMap = await getStudentGroupMap([result[0].student.id]);
+  const memberGroups = groupMap.get(result[0].student.id) ?? [];
   return {
     ...publicStudentFields(result[0].student),
-    group: result[0].group,
+    group: memberGroups[0] ?? null,
+    groups: memberGroups,
+    groupIds: memberGroups.map(group => group.id),
     courses: result.map(row => row.course).filter(Boolean) as CourseName[],
   };
 }
@@ -1234,9 +1438,8 @@ export async function getStudentById(id: number, options: { activeOnly?: boolean
 export async function listPaymentReminderCandidates() {
   const db = await getDb(); if (!db) return [];
   const rows = await db
-    .select({ student: students, group: groups, course: studentCourses.course })
+    .select({ student: students, course: studentCourses.course })
     .from(students)
-    .leftJoin(groups, eq(students.groupId, groups.id))
     .leftJoin(studentCourses, eq(students.id, studentCourses.studentId))
     .where(
       and(
@@ -1251,6 +1454,7 @@ export async function listPaymentReminderCandidates() {
     status: "active" | "paused";
     archivedAt: Date | null;
     groupName: string | null;
+    groupNames: string[];
     courses: CourseName[];
     nextPaymentDate: string | null;
     nextPaymentAmountMinor: number | null;
@@ -1262,16 +1466,24 @@ export async function listPaymentReminderCandidates() {
       name: row.student.name,
       status: row.student.status,
       archivedAt: row.student.archivedAt,
-      groupName: row.group?.name ?? null,
+      groupName: null,
+      groupNames: [] as string[],
       courses: [] as CourseName[],
       nextPaymentDate: row.student.nextPaymentDate,
       nextPaymentAmountMinor: row.student.nextPaymentAmountMinor,
       nextPaymentNote: row.student.nextPaymentNote,
     };
-    if (row.course) existing.courses.push(row.course);
+    if (row.course && !existing.courses.includes(row.course)) existing.courses.push(row.course);
     byId.set(row.student.id, existing);
   }
-  return Array.from(byId.values());
+  const candidates = Array.from(byId.values());
+  const groupMap = await getStudentGroupMap(candidates.map(candidate => candidate.id));
+  for (const candidate of candidates) {
+    const names = (groupMap.get(candidate.id) ?? []).map(group => group.name);
+    candidate.groupNames = names;
+    candidate.groupName = names.length > 0 ? names.join("، ") : null;
+  }
+  return candidates;
 }
 
 /**
@@ -1523,7 +1735,17 @@ export async function getStudentMonthlyMetrics(studentId: number) {
  */
 export async function getGroupMonthlyMetrics(groupId: number) {
   const db = await getDb(); if (!db) return [];
-  const studentRows = await db.select({ id: students.id }).from(students).where(and(eq(students.groupId, groupId), eq(students.status, "active")));
+  const studentRows = await db
+    .select({ id: students.id })
+    .from(studentGroupMemberships)
+    .innerJoin(students, eq(studentGroupMemberships.studentId, students.id))
+    .where(
+      and(
+        eq(studentGroupMemberships.groupId, groupId),
+        eq(students.status, "active"),
+        isNull(students.archivedAt),
+      ),
+    );
   if (studentRows.length === 0) return [];
   const studentIds = studentRows.map(s => s.id);
   const rows = await db
@@ -1570,16 +1792,19 @@ export async function getGroupMonthlyMetrics(groupId: number) {
  */
 export async function listStudentProgressOverview() {
   const db = await getDb(); if (!db) return [];
-  const studentRows = await db.select({ student: students, group: groups, course: studentCourses.course }).from(students).leftJoin(groups, eq(students.groupId, groups.id)).leftJoin(studentCourses, eq(studentCourses.studentId, students.id)).orderBy(asc(students.name));
-  const byId = new Map<number, { student: typeof students.$inferSelect; group: typeof groups.$inferSelect | null; courses: CourseName[] }>();
+  const studentRows = await db.select({ student: students, course: studentCourses.course }).from(students).leftJoin(studentCourses, eq(studentCourses.studentId, students.id)).orderBy(asc(students.name));
+  const byId = new Map<number, { student: typeof students.$inferSelect; courses: CourseName[] }>();
   for (const row of studentRows) {
-    const entry = byId.get(row.student.id) ?? { student: row.student, group: row.group, courses: [] as CourseName[] };
-    if (row.course) entry.courses.push(row.course);
+    const entry = byId.get(row.student.id) ?? { student: row.student, courses: [] as CourseName[] };
+    if (row.course && !entry.courses.includes(row.course)) entry.courses.push(row.course);
     byId.set(row.student.id, entry);
   }
+  const groupMap = await getStudentGroupMap(Array.from(byId.keys()));
 
   const results = [];
-  for (const { student, group, courses } of byId.values()) {
+  for (const { student, courses } of byId.values()) {
+    const groups = groupMap.get(student.id) ?? [];
+    const group = groups[0] ?? null;
     // Monthly metrics
     const evalRows = await db.select({ evaluation: studentEvaluations }).from(studentEvaluations).where(eq(studentEvaluations.studentId, student.id)).orderBy(desc(studentEvaluations.dateKey));
     const months = new Map<string, { attended: number; total: number; hwDone: number; hwTotal: number; focusSum: number; focusN: number; partSum: number; partN: number }>();
@@ -1609,9 +1834,11 @@ export async function listStudentProgressOverview() {
       email: student.email,
       phone: student.phone,
       status: student.status,
-      groupId: student.groupId,
+      groupId: groups[0]?.id ?? student.groupId,
       groupName: group?.name ?? null,
       groupLevel: group?.level ?? null,
+      groups,
+      groupIds: groups.map(item => item.id),
       courses,
       overallAttendanceRate: latest?.total ? Math.round((latest.attended / latest.total) * 100) : null,
       overallHomeworkRate: latest?.hwTotal ? Math.round((latest.hwDone / latest.hwTotal) * 100) : null,
@@ -1672,76 +1899,6 @@ export async function updateCourseOffering(
     .insert(courseOfferings)
     .values({ course, status, updatedAt: new Date() })
     .onDuplicateKeyUpdate({ set: { status, updatedAt: new Date() } });
-}
-
-/** Public waiting-list submission, idempotent per phone + course. */
-export async function upsertWaitingListRequest(values: {
-  course: CourseName;
-  name: string;
-  phone: string;
-  email?: string | null;
-  note?: string | null;
-}): Promise<{ id: number; duplicate: boolean }> {
-  const db = await getDb();
-  if (!db) throw new Error("تعذّر الاتصال بقاعدة البيانات. جرّب مرة أخرى.");
-  const existing = await db
-    .select({ id: courseWaitingList.id })
-    .from(courseWaitingList)
-    .where(and(eq(courseWaitingList.course, values.course), eq(courseWaitingList.phone, values.phone)))
-    .limit(1);
-  await db
-    .insert(courseWaitingList)
-    .values({
-      course: values.course,
-      name: values.name.trim(),
-      phone: values.phone,
-      email: values.email?.trim() || null,
-      note: values.note?.trim() || null,
-      updatedAt: new Date(),
-    })
-    .onDuplicateKeyUpdate({
-      set: {
-        name: values.name.trim(),
-        email: values.email?.trim() || null,
-        note: values.note?.trim() || null,
-        updatedAt: new Date(),
-      },
-    });
-  if (existing[0]) return { id: existing[0].id, duplicate: true };
-  const row = await db
-    .select({ id: courseWaitingList.id })
-    .from(courseWaitingList)
-    .where(and(eq(courseWaitingList.course, values.course), eq(courseWaitingList.phone, values.phone)))
-    .limit(1);
-  return { id: row[0]?.id ?? 0, duplicate: false };
-}
-
-export async function listWaitingListRequests() {
-  const db = await getDb();
-  if (!db) return [];
-  return db.select().from(courseWaitingList).orderBy(desc(courseWaitingList.createdAt));
-}
-
-export async function updateWaitingListStatus(
-  id: number,
-  status: "pending" | "contacted" | "enrolled",
-): Promise<void> {
-  const db = await getDb();
-  if (!db) throw new Error("تعذّر الاتصال بقاعدة البيانات. جرّب مرة أخرى.");
-  await db.update(courseWaitingList).set({ status, updatedAt: new Date() }).where(eq(courseWaitingList.id, id));
-}
-
-export async function getWaitingListRequest(id: number) {
-  const db = await getDb();
-  if (!db) return undefined;
-  const rows = await db.select().from(courseWaitingList).where(eq(courseWaitingList.id, id)).limit(1);
-  return rows[0];
-}
-
-export async function deleteWaitingListRequest(id: number): Promise<void> {
-  const db = await getDb();
-  if (!db) throw new Error("تعذّر الاتصال بقاعدة البيانات. جرّب مرة أخرى.");
-  await db.delete(courseWaitingList).where(eq(courseWaitingList.id, id));
 }
 
 // -- Registration requests ---------------------------------------------------
@@ -2247,17 +2404,25 @@ export async function getAssignmentAttachment(attachmentId: number) {
 
 export async function listAssignmentsForStudent(student: {
   id: number;
-  groupId: number | null;
+  groupId?: number | null;
+  groupIds?: number[] | null;
   courses: CourseName[];
 }) {
   const db = await getDb();
-  if (!db || student.groupId == null || student.courses.length === 0) return [];
+  const studentGroupIds = normalizeGroupIds(
+    student.groupIds !== undefined && student.groupIds !== null
+      ? student.groupIds
+      : student.groupId != null
+        ? [student.groupId]
+        : [],
+  );
+  if (!db || studentGroupIds.length === 0 || student.courses.length === 0) return [];
   const assignmentRows = await db
     .select()
     .from(assignments)
     .where(
       and(
-        eq(assignments.groupId, student.groupId),
+        inArray(assignments.groupId, studentGroupIds),
         eq(assignments.active, true),
         eq(assignments.status, "published"),
         inArray(assignments.course, student.courses),
@@ -2468,19 +2633,26 @@ export async function getAssignmentStatsByStudent(
     .leftJoin(studentCourses, eq(studentCourses.studentId, students.id))
     .where(inArray(students.id, studentIds));
   const coursesByStudent = new Map<number, Set<CourseName>>();
-  const groupByStudent = new Map<number, number | null>();
+  const legacyGroupByStudent = new Map<number, number | null>();
   for (const row of roster) {
-    groupByStudent.set(row.id, row.groupId);
+    legacyGroupByStudent.set(row.id, row.groupId);
     const set = coursesByStudent.get(row.id) ?? new Set<CourseName>();
     if (row.course) set.add(row.course);
     coursesByStudent.set(row.id, set);
   }
+  const groupMap = await getStudentGroupMap(studentIds);
+  const groupIdsByStudent = new Map<number, number[]>();
+  for (const studentId of studentIds) {
+    const fromMemberships = (groupMap.get(studentId) ?? []).map(group => group.id);
+    if (fromMemberships.length > 0) {
+      groupIdsByStudent.set(studentId, fromMemberships);
+    } else {
+      const legacy = legacyGroupByStudent.get(studentId) ?? null;
+      groupIdsByStudent.set(studentId, legacy != null ? [legacy] : []);
+    }
+  }
   const groupIds = Array.from(
-    new Set(
-      Array.from(groupByStudent.values()).filter(
-        (id): id is number => id != null,
-      ),
-    ),
+    new Set(Array.from(groupIdsByStudent.values()).flat()),
   );
   if (groupIds.length === 0) return result;
   const [assignmentRows, submissionRows] = await Promise.all([
@@ -2502,12 +2674,12 @@ export async function getAssignmentStatsByStudent(
   ]);
   const relevantByStudent = new Map<number, number[]>();
   for (const studentId of studentIds) {
-    const groupId = groupByStudent.get(studentId) ?? null;
+    const studentGroups = groupIdsByStudent.get(studentId) ?? [];
     const courses = coursesByStudent.get(studentId) ?? new Set<CourseName>();
     const relevant = assignmentRows
       .filter(
         row =>
-          row.groupId === groupId &&
+          studentGroups.includes(row.groupId) &&
           courses.has(row.course) &&
           assignmentTargetsStudent(row, studentId),
       )
