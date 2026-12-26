@@ -315,3 +315,9 @@ button:active { transform: scale(.97); }
 .admin-shell input[type="url"] { direction: ltr; text-align: left; }
 .admin-shell ::placeholder { letter-spacing: 0; }
 
+/* Radix checkboxes render as <button>; keep the shared mobile 44px button
+   touch-target rule from stretching them into tall bars. */
+[data-slot="checkbox"] {
+  min-height: 1rem;
+}
+
