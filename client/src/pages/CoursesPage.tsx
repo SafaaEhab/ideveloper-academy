@@ -55,6 +55,7 @@ export default function CoursesPage() {
                   | "Web"
                   | "Python"
                   | "Grade10"
+                  | "Grade11"
               );
               return (
               <Reveal key={course.slug} delay={(index % 4) * 80}>

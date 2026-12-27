@@ -71,6 +71,12 @@ import {
   allGrade10PlatformLessons,
   completedPlatformLessonCount,
 } from "@/data/grade10PlatformCurriculum";
+import {
+  allGrade11Lessons,
+  allGrade11PlatformLessons,
+  completedGrade11LessonCount,
+  completedGrade11PlatformLessonCount,
+} from "@/data/grade11Curriculum";
 import Grade10LessonContent, { renderGrade10Inline } from "@/components/Grade10LessonContent";
 import Grade10QuestionCard from "@/components/Grade10QuestionCard";
 import Grade10PlatformPortal from "@/components/Grade10PlatformPortal";
@@ -79,6 +85,13 @@ import {
   Grade10TrackSwitcher,
   type Grade10Track,
 } from "@/components/Grade10TrackSelector";
+import Grade11SchoolPortal from "@/components/Grade11SchoolPortal";
+import Grade11PlatformPortal from "@/components/Grade11PlatformPortal";
+import {
+  Grade11TrackChooser,
+  Grade11TrackSwitcher,
+  type Grade11Track,
+} from "@/components/Grade11TrackSelector";
 import { useGrade10Progress } from "@/hooks/useGrade10Progress";
 import { sanitizeGrade10DisplayText } from "@/lib/grade10Display";
 import {
@@ -130,6 +143,12 @@ const courseCatalog = [
     description: "أولى بكالوريا — البرمجة والذكاء الاصطناعي: مراجعة الفصل الدراسي الأول",
     icon: GraduationCap,
     color: "from-teal-500/20 to-emerald-500/5",
+  },
+  {
+    name: "Grade11",
+    description: "تانية بكالوريا — البرمجة والذكاء الاصطناعي: مراجعة الفصل الدراسي الأول",
+    icon: GraduationCap,
+    color: "from-sky-500/20 to-blue-500/5",
   },
 ] as const;
 
@@ -191,6 +210,7 @@ export default function StudentPortal() {
   const [activePhase, setActivePhase] = useState(1);
   const [activeLessonId, setActiveLessonId] = useState("s0");
   const [grade10Track, setGrade10Track] = useState<Grade10Track | null>(null);
+  const [grade11Track, setGrade11Track] = useState<Grade11Track | null>(null);
   const [platformLessonId, setPlatformLessonId] = useState("g10p-1");
   const [platformShowQuestions, setPlatformShowQuestions] = useState(false);
   const [platformQuestionLesson, setPlatformQuestionLesson] = useState(1);
@@ -254,6 +274,7 @@ export default function StudentPortal() {
   const showChooser = Boolean(student) && enrolledCount > 1 && !selectedCourse;
   const isScratch = effectiveCourse === "Scratch";
   const isGrade10 = effectiveCourse === "Grade10";
+  const isGrade11 = effectiveCourse === "Grade11";
   const isEnglishTrack = isGrade10 && grade10Track === "english";
   const courseName = effectiveCourse ?? "Python";
   // Lesson material stays English LTR for Python/Scratch and the English
@@ -298,14 +319,32 @@ export default function StudentPortal() {
     () => allGrade10SchoolEnglishLessons.map(lesson => lesson.id),
     [],
   );
+  const grade11AllLessonIds = useMemo(
+    () => [
+      ...allGrade11Lessons.map(lesson => lesson.id),
+      ...allGrade11PlatformLessons.map(lesson => lesson.id),
+    ],
+    [],
+  );
   const courseProgressLessonIds = useMemo(
-    () => (isGrade10 ? grade10AllLessonIds : curriculumLessons.map(lesson => lesson.id)),
-    [isGrade10, grade10AllLessonIds, curriculumLessons],
+    () =>
+      isGrade11
+        ? grade11AllLessonIds
+        : isGrade10
+          ? grade10AllLessonIds
+          : curriculumLessons.map(lesson => lesson.id),
+    [isGrade10, isGrade11, grade10AllLessonIds, grade11AllLessonIds, curriculumLessons],
   );
   useEffect(() => {
     if (!student) return;
-    // Web has its own component and cache key; Python/Scratch/Grade10 own this one.
-    if (courseName !== "Python" && courseName !== "Scratch" && courseName !== "Grade10") return;
+    // Web has its own component and cache key; Python/Scratch/Grade10/Grade11 own this one.
+    if (
+      courseName !== "Python" &&
+      courseName !== "Scratch" &&
+      courseName !== "Grade10" &&
+      courseName !== "Grade11"
+    )
+      return;
     const courseKey = `idev-progress-${student.accessCode}-${courseName}`;
     const loadKey = `${student.accessCode}-${courseName}`;
     if (!learning.data && progressLoadedFor.current !== loadKey) {
@@ -348,7 +387,13 @@ export default function StudentPortal() {
   }, [student, completedLessons, courseName, learning.data]);
   useEffect(() => {
     if (!student || !learning.data) return;
-    if (courseName !== "Python" && courseName !== "Scratch" && courseName !== "Grade10") return;
+    if (
+      courseName !== "Python" &&
+      courseName !== "Scratch" &&
+      courseName !== "Grade10" &&
+      courseName !== "Grade11"
+    )
+      return;
     const ids = new Set(courseProgressLessonIds);
     setCompletedLessons(
       learning.data.completed
@@ -360,6 +405,7 @@ export default function StudentPortal() {
   // another course also resets the chooser for the next Grade10 entry.
   useEffect(() => {
     setGrade10Track(null);
+    setGrade11Track(null);
     setPlatformLessonId("g10p-1");
     setPlatformShowQuestions(false);
     setPlatformQuestionLesson(1);
@@ -367,6 +413,11 @@ export default function StudentPortal() {
   useEffect(() => {
     if (effectiveCourse !== "Grade10") {
       setGrade10Track(null);
+    }
+  }, [effectiveCourse]);
+  useEffect(() => {
+    if (effectiveCourse !== "Grade11") {
+      setGrade11Track(null);
     }
   }, [effectiveCourse]);
   // English lesson completion is independent and device-local (own key),
@@ -392,13 +443,17 @@ export default function StudentPortal() {
         ? "واجباتي"
         : showChooser
         ? "اختر كورسك"
-        : isGrade10
-          ? grade10Track === null
-            ? "اختر منهجك في أولى بكالوريا"
-            : isEnglishTrack
-              ? "Your Grade 10 journey — School Curriculum English"
-              : "رحلتك في أولى بكالوريا"
-          : `رحلتك في ${courseName}`;
+        : isGrade11
+          ? grade11Track === null
+            ? "اختر منهجك في تانية بكالوريا"
+            : "رحلتك في تانية بكالوريا"
+          : isGrade10
+            ? grade10Track === null
+              ? "اختر منهجك في أولى بكالوريا"
+              : isEnglishTrack
+                ? "Your Grade 10 journey — School Curriculum English"
+                : "رحلتك في أولى بكالوريا"
+            : `رحلتك في ${courseName}`;
   const questionBankPhase = isEnglishTrack
     ? GRADE10_ENGLISH_QUESTION_BANK_PHASE
     : QUESTION_BANK_PHASE;
@@ -524,6 +579,7 @@ export default function StudentPortal() {
     setCode("");
     setSelectedCourse(null);
     setGrade10Track(null);
+    setGrade11Track(null);
     setPlatformLessonId("g10p-1");
     setPlatformShowQuestions(false);
     setPlatformQuestionLesson(1);
@@ -580,6 +636,10 @@ export default function StudentPortal() {
     setQuizAnswers({});
     setQuizSubmitted(false);
   };
+  const chooseGrade11Track = (nextTrack: Grade11Track) => {
+    if (nextTrack === grade11Track) return;
+    setGrade11Track(nextTrack);
+  };
   const choosePhase = (phaseId: number) => {
     const pool = isScratch
       ? allScratchLessons
@@ -624,7 +684,7 @@ export default function StudentPortal() {
     const isDone = completedLessons.includes(lessonId);
     try {
       await completeLesson.mutateAsync({
-        course: courseName as "Scratch" | "Web" | "Python" | "Grade10",
+        course: courseName as "Scratch" | "Web" | "Python" | "Grade10" | "Grade11",
         lessonId,
         completed: !isDone,
       });
@@ -912,6 +972,48 @@ export default function StudentPortal() {
                 })}
             </div>
           )}
+          {student.courses?.includes("Grade11") && effectiveCourse === "Grade11" && (
+            <div id="python-course" className="scroll-mt-6 space-y-5">
+              {grade11Track === null ? (
+                <Grade11TrackChooser
+                  schoolCompleted={completedGrade11LessonCount(
+                    completedLessons,
+                  )}
+                  platformCompleted={completedGrade11PlatformLessonCount(
+                    completedLessons,
+                  )}
+                  onChoose={chooseGrade11Track}
+                />
+              ) : (
+                <Grade11TrackSwitcher
+                  track={grade11Track}
+                  onChange={chooseGrade11Track}
+                  schoolCompleted={completedGrade11LessonCount(
+                    completedLessons,
+                  )}
+                  platformCompleted={completedGrade11PlatformLessonCount(
+                    completedLessons,
+                  )}
+                />
+              )}
+              {grade11Track === "school" && (
+                <Grade11SchoolPortal
+                  accessCode={student.accessCode}
+                  completedLessonIds={completedLessons}
+                  onToggleLessonComplete={toggleLessonCompletion}
+                  completePending={completeLesson.isPending}
+                />
+              )}
+              {grade11Track === "platform" && (
+                <Grade11PlatformPortal
+                  accessCode={student.accessCode}
+                  completedLessonIds={completedLessons}
+                  onToggleLessonComplete={toggleLessonCompletion}
+                  completePending={completeLesson.isPending}
+                />
+              )}
+            </div>
+          )}
           {(student.courses?.includes("Python") ||
             student.courses?.includes("Scratch") ||
             student.courses?.includes("Grade10")) &&
@@ -1031,7 +1133,7 @@ export default function StudentPortal() {
                           ? "Your lesson progress is saved on this device under your access code. It is not an instructor assessment."
                           : "شريط التقدم محفوظ في حسابك على الخادم ويُحدَّث تلقائيًا، وليس تقييمًا من المدرّب. التقدم الرسمي يظهر في «أدائي»."}
                       </p>
-                      {!isGrade10 && (
+                      {!isGrade10 && !isGrade11 && (
                         <CertificateClaim
                           studentName={student.name}
                           courseName={courseName}
@@ -1812,7 +1914,7 @@ export default function StudentPortal() {
                                     // The server recalculates this from its own
                                     // answer key; the client never sends a score.
                                     const result = await submitQuizMutation.mutateAsync({
-                                      course: courseName as "Scratch" | "Web" | "Python" | "Grade10",
+                                      course: courseName as "Scratch" | "Web" | "Python" | "Grade10" | "Grade11",
                                       lessonId: selectedLesson.id,
                                       answers,
                                     });

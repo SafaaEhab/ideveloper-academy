@@ -37,7 +37,7 @@ export type LeadListFilters = {
   search?: string;
   phone?: string;
   status?: LeadStatusValue;
-  course?: "Scratch" | "Robotics" | "Web" | "Python" | "Grade10";
+  course?: "Scratch" | "Robotics" | "Web" | "Python" | "Grade10" | "Grade11";
   from?: string;
   to?: string;
   assignedEmployeeId?: number;
@@ -80,7 +80,7 @@ export type LeadRegistrationInput = {
   school: string;
   parentEmail: string;
   parentPhone: string;
-  course: "Scratch" | "Robotics" | "Web" | "Python" | "Grade10";
+  course: "Scratch" | "Robotics" | "Web" | "Python" | "Grade10" | "Grade11";
   gender: "male" | "female";
   siblingRegistered: boolean;
   siblingName?: string | null;

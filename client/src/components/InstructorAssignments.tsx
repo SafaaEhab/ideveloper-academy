@@ -663,7 +663,7 @@ export default function InstructorAssignments({
     }
     const payload = {
       groupId,
-      course: course as "Scratch" | "Robotics" | "Web" | "Python" | "Grade10",
+      course: course as "Scratch" | "Robotics" | "Web" | "Python" | "Grade10" | "Grade11",
       sessionId: sessionId === "none" ? null : Number(sessionId),
       title: title.trim(),
       instructions: instructions.trim(),

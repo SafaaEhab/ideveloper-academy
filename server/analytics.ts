@@ -54,7 +54,7 @@ import {
  * endpoint count flat instead of one query per student/group/instructor.
  */
 
-const COURSES = ["Scratch", "Robotics", "Web", "Python"] as const;
+const COURSES = ["Scratch", "Robotics", "Web", "Python", "Grade10", "Grade11"] as const;
 
 type RosterStudent = {
   id: number;

@@ -1586,11 +1586,13 @@ export async function seedCurriculaFromStatic() {
   const { allScratchLessons } = await import("../client/src/data/scratchCurriculum");
   const { allWebLessons } = await import("../client/src/data/webCurriculum");
   const { allGrade10Lessons } = await import("../client/src/data/grade10Curriculum");
+  const { allGrade11Lessons } = await import("../client/src/data/grade11Curriculum");
   const COURSE_MAP: Record<string, { course: string; displayName: string; lessons: { lessonId: string; number: number; month: number; phase: number; kind: string; title: string; subtitle?: string | null }[] }> = {
     Python: { course: "Python", displayName: "Python Programming", lessons: allPythonLessons.map(l => ({ lessonId: l.id, number: l.number, month: l.month, phase: l.phase, kind: l.kind, title: l.title, subtitle: l.subtitle ?? null })) },
     Scratch: { course: "Scratch", displayName: "Scratch Blocks", lessons: allScratchLessons.map(l => ({ lessonId: l.id, number: l.number, month: l.month, phase: l.phase, kind: l.kind, title: l.title, subtitle: l.subtitle ?? null })) },
     Web: { course: "Web", displayName: "Web Development", lessons: allWebLessons.map(l => ({ lessonId: l.id, number: l.number, month: l.month, phase: l.phase, kind: l.kind, title: l.title, subtitle: l.subtitle ?? null })) },
     Grade10: { course: "Grade10", displayName: "أولى بكالوريا — البرمجة والذكاء الاصطناعي", lessons: allGrade10Lessons.map(l => ({ lessonId: l.id, number: l.number, month: l.month, phase: l.phase, kind: l.kind, title: l.title, subtitle: l.subtitle ?? null })) },
+    Grade11: { course: "Grade11", displayName: "تانية بكالوريا — البرمجة والذكاء الاصطناعي", lessons: allGrade11Lessons.map(l => ({ lessonId: l.id, number: l.number, month: l.month, phase: l.phase, kind: l.kind, title: l.title, subtitle: l.subtitle ?? null })) },
   };
   for (const { course, displayName, lessons } of Object.values(COURSE_MAP)) {
     let curriculum = await db.select({ id: curriculumCurricula.id }).from(curriculumCurricula).where(eq(curriculumCurricula.course, course as any)).limit(1);

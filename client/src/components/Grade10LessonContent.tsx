@@ -263,6 +263,36 @@ function Grade10Block({
       </div>
     );
   }
+  if (block.kind === "code") {
+    const language = block.language?.trim().toUpperCase();
+    return (
+      <div
+        dir="ltr"
+        lang="en"
+        data-grade10-code-block
+        className="w-full max-w-full overflow-hidden rounded-2xl border border-slate-900/40 bg-slate-950 text-slate-100 shadow-sm"
+      >
+        <div className="flex items-center justify-between gap-3 border-b border-white/10 bg-slate-900/70 px-4 py-2.5">
+          <span className="flex items-center gap-1.5" aria-hidden="true">
+            <span className="h-2.5 w-2.5 rounded-full bg-rose-400" />
+            <span className="h-2.5 w-2.5 rounded-full bg-amber-300" />
+            <span className="h-2.5 w-2.5 rounded-full bg-emerald-400" />
+          </span>
+          <span dir="rtl" className="text-xs font-semibold text-slate-300">
+            الكود{language ? ` · ${language}` : ""}
+          </span>
+        </div>
+        <pre
+          dir="ltr"
+          lang="en"
+          data-grade10-code-content
+          className="max-w-full whitespace-pre-wrap break-words px-4 py-4 text-left font-mono text-[13px] leading-7 text-slate-100 [overflow-wrap:anywhere] sm:text-sm"
+        >
+          <code>{block.code}</code>
+        </pre>
+      </div>
+    );
+  }
   if (block.kind === "list") {
     if (block.ordered) {
       return (

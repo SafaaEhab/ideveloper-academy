@@ -3,6 +3,8 @@ import { allScratchLessons } from "../client/src/data/scratchCurriculum";
 import { allWebLessons } from "../client/src/data/webCurriculum";
 import { allGrade10Lessons } from "../client/src/data/grade10Curriculum";
 import { allGrade10PlatformLessons } from "../client/src/data/grade10PlatformCurriculum";
+import { allGrade11Lessons } from "../client/src/data/grade11Curriculum";
+import { allGrade11PlatformLessons } from "../client/src/data/grade11PlatformCurriculum";
 
 /**
  * Server-side view of the curriculum.
@@ -12,7 +14,13 @@ import { allGrade10PlatformLessons } from "../client/src/data/grade10PlatformCur
  * choose its score.
  */
 
-export type ServerCourse = "Scratch" | "Robotics" | "Web" | "Python" | "Grade10";
+export type ServerCourse =
+  | "Scratch"
+  | "Robotics"
+  | "Web"
+  | "Python"
+  | "Grade10"
+  | "Grade11";
 
 type LessonLike = {
   id: string;
@@ -30,13 +38,28 @@ const LESSONS: Record<Exclude<ServerCourse, "Robotics">, LessonLike[]> = {
   Scratch: allScratchLessons as LessonLike[],
   Web: allWebLessons as LessonLike[],
   Grade10: allGrade10Lessons as LessonLike[],
+  Grade11: allGrade11Lessons as LessonLike[],
 };
 
-// Platform-track Grade10 lessons live beside the unchanged 18 school lessons.
-// They carry no lesson quiz (questions are interactive cards), so accepting
-// their ids here lets portal.setLessonComplete store account-backed completion
-// records for the platform track as well.
+// Platform-track lessons live beside the unchanged school lessons. They carry
+// no lesson quiz (questions are interactive cards), so accepting their ids here
+// lets portal.setLessonComplete store account-backed completion records for the
+// platform tracks as well. Grade 11 uses its own `g11p-*` ids so its progress
+// can never collide with Grade 10.
 const GRADE10_PLATFORM_LESSONS: LessonLike[] = allGrade10PlatformLessons.map(
+  lesson => ({
+    id: lesson.id,
+    number: lesson.number,
+    month: lesson.month,
+    phase: lesson.phase,
+    kind: lesson.kind,
+    title: lesson.title,
+    subtitle: lesson.subtitle,
+    quiz: [],
+  }),
+);
+
+const GRADE11_PLATFORM_LESSONS: LessonLike[] = allGrade11PlatformLessons.map(
   lesson => ({
     id: lesson.id,
     number: lesson.number,
@@ -60,6 +83,12 @@ export function findCourseLesson(
 ): LessonLike | null {
   if (course === "Grade10") {
     const platformLesson = GRADE10_PLATFORM_LESSONS.find(
+      lesson => lesson.id === lessonId,
+    );
+    if (platformLesson) return platformLesson;
+  }
+  if (course === "Grade11") {
+    const platformLesson = GRADE11_PLATFORM_LESSONS.find(
       lesson => lesson.id === lessonId,
     );
     if (platformLesson) return platformLesson;
@@ -95,6 +124,8 @@ export function displayNameForCourse(course: ServerCourse): string {
     case "Grade10":
       // The Arabic display name of the Baccalaureate IT revision course.
       return "أولى بكالوريا — البرمجة والذكاء الاصطناعي";
+    case "Grade11":
+      return "تانية بكالوريا — البرمجة والذكاء الاصطناعي";
     default:
       return course;
   }

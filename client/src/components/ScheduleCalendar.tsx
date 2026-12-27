@@ -1928,7 +1928,7 @@ function SessionAssignmentPanel({
     for (const student of groupStudents) {
       for (const item of student.courses ?? []) set.add(item);
     }
-    return set.size ? Array.from(set) : ["Scratch", "Robotics", "Web", "Python", "Grade10"];
+    return set.size ? Array.from(set) : ["Scratch", "Robotics", "Web", "Python", "Grade10", "Grade11"];
   }, [groupStudents]);
   const create = trpc.admin.createAssignment.useMutation({
     onSuccess: () => {
@@ -2029,7 +2029,7 @@ function SessionAssignmentPanel({
     }
     create.mutate({
       groupId,
-      course: course as "Scratch" | "Robotics" | "Web" | "Python" | "Grade10",
+      course: course as "Scratch" | "Robotics" | "Web" | "Python" | "Grade10" | "Grade11",
       sessionId,
       title: title.trim(),
       instructions: instructions.trim(),

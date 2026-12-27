@@ -114,7 +114,7 @@ export const students = mysqlTable("academy_students", {
 export const studentCourses = mysqlTable("academy_student_courses", {
   id: int("id").autoincrement().primaryKey(),
   studentId: int("studentId").notNull(),
-  course: mysqlEnum("course", ["Scratch", "Robotics", "Web", "Python", "Grade10"]).notNull(),
+  course: mysqlEnum("course", ["Scratch", "Robotics", "Web", "Python", "Grade10", "Grade11"]).notNull(),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
 });
 
@@ -268,7 +268,7 @@ export const announcements = mysqlTable("academy_announcements", {
 // "Book your spot" on two different screens.
 export const courseOfferings = mysqlTable("academy_course_offerings", {
   id: int("id").autoincrement().primaryKey(),
-  course: mysqlEnum("course", ["Scratch", "Robotics", "Web", "Python", "Grade10"])
+  course: mysqlEnum("course", ["Scratch", "Robotics", "Web", "Python", "Grade10", "Grade11"])
     .notNull()
     .unique(),
   status: mysqlEnum("status", ["live", "coming_soon", "waiting_list"])
@@ -285,7 +285,7 @@ export const courseWaitingList = mysqlTable(
   "academy_course_waiting_list",
   {
     id: int("id").autoincrement().primaryKey(),
-    course: mysqlEnum("course", ["Scratch", "Robotics", "Web", "Python", "Grade10"]).notNull(),
+    course: mysqlEnum("course", ["Scratch", "Robotics", "Web", "Python", "Grade10", "Grade11"]).notNull(),
     name: varchar("name", { length: 160 }).notNull(),
     phone: varchar("phone", { length: 40 }).notNull(),
     email: varchar("email", { length: 320 }),
@@ -320,7 +320,7 @@ export const registrationRequests = mysqlTable(
     school: varchar("school", { length: 200 }).notNull(),
     parentEmail: varchar("parentEmail", { length: 320 }).notNull(),
     parentPhone: varchar("parentPhone", { length: 40 }).notNull(),
-    course: mysqlEnum("course", ["Scratch", "Robotics", "Web", "Python", "Grade10"]).notNull(),
+    course: mysqlEnum("course", ["Scratch", "Robotics", "Web", "Python", "Grade10", "Grade11"]).notNull(),
     gender: varchar("gender", { length: 16 }).notNull(),
     siblingRegistered: boolean("siblingRegistered").default(false).notNull(),
     siblingName: varchar("siblingName", { length: 160 }),
@@ -347,7 +347,7 @@ export const quizAttempts = mysqlTable(
   {
     id: int("id").autoincrement().primaryKey(),
     studentId: int("studentId").notNull(),
-    course: mysqlEnum("course", ["Scratch", "Robotics", "Web", "Python", "Grade10"]).notNull(),
+    course: mysqlEnum("course", ["Scratch", "Robotics", "Web", "Python", "Grade10", "Grade11"]).notNull(),
     lessonId: varchar("lessonId", { length: 64 }).notNull(),
     score: int("score").notNull(),
     total: int("total").notNull(),
@@ -374,7 +374,7 @@ export const assignments = mysqlTable(
   {
     id: int("id").autoincrement().primaryKey(),
     groupId: int("groupId").notNull(),
-    course: mysqlEnum("course", ["Scratch", "Robotics", "Web", "Python", "Grade10"]).notNull(),
+    course: mysqlEnum("course", ["Scratch", "Robotics", "Web", "Python", "Grade10", "Grade11"]).notNull(),
     sessionId: int("sessionId"),
     title: varchar("title", { length: 200 }).notNull(),
     instructions: text("instructions").notNull(),
@@ -501,7 +501,7 @@ export type InsertGroupSession = typeof groupSessions.$inferInsert;
 export type SessionException = typeof sessionExceptions.$inferSelect;
 export type InsertSessionException = typeof sessionExceptions.$inferInsert;
 export type SessionExceptionKind = (typeof sessionExceptions.$inferSelect)["kind"];
-export type CourseName = "Scratch" | "Robotics" | "Web" | "Python" | "Grade10";
+export type CourseName = "Scratch" | "Robotics" | "Web" | "Python" | "Grade10" | "Grade11";
 
 // ── Curriculum ──────────────────────────────────────────────────────────────
 // Each academy course has one curriculum row; lessons are children of it.
@@ -510,7 +510,7 @@ export type CourseName = "Scratch" | "Robotics" | "Web" | "Python" | "Grade10";
 // re-deriving them from static files on every query.
 export const curriculumCurricula = mysqlTable("curriculum_curricula", {
   id: int("id").autoincrement().primaryKey(),
-  course: mysqlEnum("course", ["Scratch", "Robotics", "Web", "Python", "Grade10"]).notNull().unique(),
+  course: mysqlEnum("course", ["Scratch", "Robotics", "Web", "Python", "Grade10", "Grade11"]).notNull().unique(),
   displayName: varchar("displayName", { length: 120 }).notNull(),
   description: text("description"),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
@@ -578,7 +578,7 @@ export const leads = mysqlTable(
     address: varchar("address", { length: 500 }).notNull(),
     parentEmail: varchar("parentEmail", { length: 320 }).notNull(),
     parentPhone: varchar("parentPhone", { length: 20 }).notNull(),
-    course: mysqlEnum("course", ["Scratch", "Robotics", "Web", "Python", "Grade10"]).notNull(),
+    course: mysqlEnum("course", ["Scratch", "Robotics", "Web", "Python", "Grade10", "Grade11"]).notNull(),
     gender: varchar("gender", { length: 16 }).notNull(),
     hasRegisteredSibling: boolean("hasRegisteredSibling").default(false).notNull(),
     siblingName: varchar("siblingName", { length: 160 }),
@@ -806,7 +806,7 @@ export const academySettings = mysqlTable("academy_settings", {
 
 export const coursePlans = mysqlTable("academy_course_plans", {
   id: int("id").autoincrement().primaryKey(),
-  course: mysqlEnum("course", ["Scratch", "Robotics", "Web", "Python", "Grade10"])
+  course: mysqlEnum("course", ["Scratch", "Robotics", "Web", "Python", "Grade10", "Grade11"])
     .notNull()
     .unique(),
   // Null means the owner has not configured a price yet; subscriptions then
@@ -831,7 +831,7 @@ export const subscriptions = mysqlTable(
   {
     id: int("id").autoincrement().primaryKey(),
     studentId: int("studentId").notNull(),
-    course: mysqlEnum("course", ["Scratch", "Robotics", "Web", "Python", "Grade10"]).notNull(),
+    course: mysqlEnum("course", ["Scratch", "Robotics", "Web", "Python", "Grade10", "Grade11"]).notNull(),
     type: mysqlEnum("type", ["monthly", "two_months", "one_time"]).notNull(),
     // The price the academy charged for this obligation, in piastres.
     baseAmountMinor: int("baseAmountMinor").notNull(),

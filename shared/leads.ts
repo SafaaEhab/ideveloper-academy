@@ -78,6 +78,8 @@ export const COURSE_LABELS: Record<string, string> = {
   Robotics: "Robotics",
   Web: "Web",
   Python: "Python",
+  Grade10: "أولى بكالوريا",
+  Grade11: "تانية بكالوريا",
 };
 
 export const LEAD_ACTIVITY_LABELS: Record<string, string> = {

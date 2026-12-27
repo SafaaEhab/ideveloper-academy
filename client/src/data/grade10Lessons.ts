@@ -13,12 +13,18 @@ import type { CurriculumLesson } from "./curriculum";
 
 export type Grade10ListBlock = { kind: "list"; ordered: boolean; items: string[] };
 export type Grade10TableBlock = { kind: "table"; headers: string[]; rows: string[][] };
+export type Grade10CodeBlock = {
+  kind: "code";
+  language?: string | null;
+  code: string;
+};
 export type Grade10InlineBlock =
   | { kind: "heading"; text: string }
   | { kind: "paragraph"; text: string }
   | { kind: "note"; text: string }
   | Grade10ListBlock
-  | Grade10TableBlock;
+  | Grade10TableBlock
+  | Grade10CodeBlock;
 
 export type Grade10Lesson = CurriculumLesson & {
   /** Original textbook unit number: 1, 2, 3, 6 or 7. */

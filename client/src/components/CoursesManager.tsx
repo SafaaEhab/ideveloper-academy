@@ -11,6 +11,8 @@ const COURSE_LABELS: Record<string, string> = {
   Robotics: "Robotics",
   Web: "Web Development",
   Python: "Python",
+  Grade10: "أولى بكالوريا",
+  Grade11: "تانية بكالوريا",
 };
 
 const STATUS_LABELS: Record<CourseOfferingStatus, string> = {

@@ -107,7 +107,7 @@ function amountFromInput(value: string) {
     : { ok: false as const, minor: null as number | null, error: parsed.error };
 }
 
-type Course = "Scratch" | "Robotics" | "Web" | "Python" | "Grade10";
+type Course = "Scratch" | "Robotics" | "Web" | "Python" | "Grade10" | "Grade11";
 type StudentStatus = "active" | "paused";
 type AdminTab =
   | "overview"
@@ -122,7 +122,14 @@ type AdminTab =
   | "backup"
   | "admins";
 
-const COURSES: Course[] = ["Scratch", "Robotics", "Web", "Python", "Grade10"];
+const COURSES: Course[] = [
+  "Scratch",
+  "Robotics",
+  "Web",
+  "Python",
+  "Grade10",
+  "Grade11",
+];
 const ADMIN_TABS: AdminTab[] = [
   "overview",
   "analytics",
@@ -143,6 +150,7 @@ const COURSE_LABELS: Record<Course, string> = {
   Web: "Web Development",
   Python: "Python",
   Grade10: "أولى بكالوريا",
+  Grade11: "تانية بكالوريا",
 };
 
 /** A small colour cue per course, used by the student table chips. */
@@ -152,6 +160,7 @@ const COURSE_DOT_TONES: Record<Course, string> = {
   Web: "bg-violet-500",
   Python: "bg-emerald-500",
   Grade10: "bg-teal-500",
+  Grade11: "bg-sky-500",
 };
 
 const STUDENT_STATUS_LABELS: Record<StudentStatus, string> = {

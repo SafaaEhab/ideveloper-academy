@@ -306,6 +306,7 @@ export default function Home() {
                     | "Web"
                     | "Python"
                     | "Grade10"
+                    | "Grade11"
                 );
                 return (
                 <Reveal key={course.slug} delay={(index % 4) * 80}>

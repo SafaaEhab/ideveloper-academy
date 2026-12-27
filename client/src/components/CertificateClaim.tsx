@@ -4,6 +4,7 @@ import { Award, Eye, Loader2, Printer, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import Certificate, { printCertificate } from "@/components/Certificate";
+import { getCertificateCourse } from "@/lib/certificateCourses";
 
 type CertificateClaimProps = {
   studentName: string;
@@ -35,7 +36,9 @@ export default function CertificateClaim({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [previewOpen]);
 
-  if (!complete) return null;
+  // Only courses with a configured certificate can ever claim one; Grade10
+  // and both Grade11 tracks intentionally have no certificate.
+  if (!complete || !getCertificateCourse(courseName)) return null;
 
   const handlePrint = async () => {
     if (busy) return;

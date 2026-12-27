@@ -5,7 +5,14 @@
  */
 export type CourseOfferingStatus = "live" | "coming_soon" | "waiting_list";
 
-export const COURSE_NAMES = ["Scratch", "Robotics", "Web", "Python", "Grade10"] as const;
+export const COURSE_NAMES = [
+  "Scratch",
+  "Robotics",
+  "Web",
+  "Python",
+  "Grade10",
+  "Grade11",
+] as const;
 export type CourseName = (typeof COURSE_NAMES)[number];
 
 /**
@@ -19,6 +26,7 @@ export const DEFAULT_COURSE_STATUS: Record<CourseName, CourseOfferingStatus> = {
   Web: "coming_soon",
   Python: "live",
   Grade10: "coming_soon",
+  Grade11: "coming_soon",
 };
 
 export const COURSE_STATUS_LABELS: Record<CourseOfferingStatus, string> = {

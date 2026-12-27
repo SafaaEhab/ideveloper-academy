@@ -57,7 +57,14 @@ import {
 
 const PAGE_SIZE = 20;
 
-const COURSES = ["Scratch", "Robotics", "Web", "Python", "Grade10"] as const;
+const COURSES = [
+  "Scratch",
+  "Robotics",
+  "Web",
+  "Python",
+  "Grade10",
+  "Grade11",
+] as const;
 
 type QuickFilter = "all" | LeadStatus | "mine" | "overdue";
 

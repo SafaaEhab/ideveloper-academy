@@ -134,6 +134,13 @@
       "when": 1798310400000,
       "tag": "0018_student_group_memberships",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "5",
+      "when": 1798389600000,
+      "tag": "0019_add-grade11-course-enum",
+      "breakpoints": true
     }
   ]
 }

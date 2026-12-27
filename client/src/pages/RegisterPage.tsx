@@ -246,7 +246,13 @@ export default function RegisterPage() {
         school: values.school.trim(),
         parentEmail: values.parentEmail.trim(),
         parentPhone: values.parentPhone,
-        course: values.course as "Scratch" | "Robotics" | "Web" | "Python" | "Grade10",
+        course: values.course as
+          | "Scratch"
+          | "Robotics"
+          | "Web"
+          | "Python"
+          | "Grade10"
+          | "Grade11",
         gender: values.gender as "male" | "female",
         siblingRegistered: values.siblingRegistered === "yes",
         siblingName: values.siblingRegistered === "yes" ? values.siblingName?.trim() ?? "" : "",

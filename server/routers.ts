@@ -75,7 +75,7 @@ import { LEAD_STATUSES, NOT_INTERESTED_REASONS } from "@shared/leads";
 import { buildPaymentReminderAlerts } from "@shared/paymentReminders";
 import { dateKeyInTimeZone, isValidDateKey } from "@shared/time";
 
-const courseSchema = z.enum(["Scratch", "Robotics", "Web", "Python", "Grade10"]);
+const courseSchema = z.enum(["Scratch", "Robotics", "Web", "Python", "Grade10", "Grade11"]);
 const PORTAL_MAX_ATTEMPTS = 30;
 
 // ── Shared form validation ──────────────────────────────────────────────────
@@ -768,13 +768,13 @@ async function buildAssignmentView(
 }
 
 const quizSubmissionSchema = z.object({
-  course: z.enum(["Scratch", "Web", "Python", "Grade10"]),
+  course: z.enum(["Scratch", "Web", "Python", "Grade10", "Grade11"]),
   lessonId: z.string().trim().min(1).max(64),
   answers: z.array(z.number().int().min(-1).max(50)).max(100),
 });
 
 const lessonCompletionSchema = z.object({
-  course: z.enum(["Scratch", "Web", "Python", "Grade10"]),
+  course: z.enum(["Scratch", "Web", "Python", "Grade10", "Grade11"]),
   lessonId: z.string().trim().min(1).max(64),
   completed: z.boolean(),
 });
