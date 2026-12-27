@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   createEmptyGrade11Progress,
+  grade11JavaScriptProgressStorageKey,
   grade11PlatformProgressStorageKey,
+  grade11PythonProgressStorageKey,
   grade11SchoolProgressStorageKey,
   latestGrade11Attempt,
   loadGrade11Progress,
@@ -44,7 +46,28 @@ describe("Grade 11 progress storage", () => {
     expect(grade11PlatformProgressStorageKey("IDA-STUDENT-A")).toBe(
       "idev-grade11-platform-questions-v1:IDA-STUDENT-A",
     );
+    expect(grade11JavaScriptProgressStorageKey("IDA-STUDENT-A")).toBe(
+      "idev-grade11-platform-javascript-questions-v1:IDA-STUDENT-A",
+    );
+    expect(grade11PythonProgressStorageKey("IDA-STUDENT-A")).toBe(
+      "idev-grade11-platform-python-questions-v1:IDA-STUDENT-A",
+    );
+    expect(grade11JavaScriptProgressStorageKey("IDA-A")).not.toBe(
+      grade11PlatformProgressStorageKey("IDA-A"),
+    );
+    expect(grade11JavaScriptProgressStorageKey("IDA-A")).not.toBe(
+      grade11SchoolProgressStorageKey("IDA-A"),
+    );
+    expect(grade11JavaScriptProgressStorageKey("IDA-A")).not.toBe(
+      grade11PythonProgressStorageKey("IDA-A"),
+    );
     expect(grade11SchoolProgressStorageKey("IDA-A")).not.toBe(
+      grade11PlatformProgressStorageKey("IDA-A"),
+    );
+    expect(grade11PythonProgressStorageKey("IDA-A")).not.toBe(
+      grade11SchoolProgressStorageKey("IDA-A"),
+    );
+    expect(grade11PythonProgressStorageKey("IDA-A")).not.toBe(
       grade11PlatformProgressStorageKey("IDA-A"),
     );
     expect(grade11SchoolProgressStorageKey("IDA-A")).not.toBe(
@@ -53,8 +76,24 @@ describe("Grade 11 progress storage", () => {
     expect(grade11PlatformProgressStorageKey("IDA-A")).not.toBe(
       grade10PlatformProgressStorageKey("IDA-A"),
     );
+    expect(grade11JavaScriptProgressStorageKey("IDA-A")).not.toBe(
+      grade10ProgressStorageKey("IDA-A"),
+    );
+    expect(grade11JavaScriptProgressStorageKey("IDA-A")).not.toBe(
+      grade10PlatformProgressStorageKey("IDA-A"),
+    );
+    expect(grade11PythonProgressStorageKey("IDA-A")).not.toBe(
+      grade10ProgressStorageKey("IDA-A"),
+    );
+    expect(grade11PythonProgressStorageKey("IDA-A")).not.toBe(
+      grade10PlatformProgressStorageKey("IDA-A"),
+    );
     expect(grade11SchoolProgressStorageKey("IDA-A")).not.toContain("grade10");
     expect(grade11PlatformProgressStorageKey("IDA-A")).not.toContain("grade10");
+    expect(grade11JavaScriptProgressStorageKey("IDA-A")).not.toContain(
+      "grade10",
+    );
+    expect(grade11PythonProgressStorageKey("IDA-A")).not.toContain("grade10");
   });
 
   it("records objective attempts in order and summarizes the latest attempt", () => {
@@ -169,10 +208,14 @@ describe("Grade 11 progress storage", () => {
     expect(store.get(key)).toBeTruthy();
   });
 
-  it("keeps school and platform data isolated for the same access code", () => {
+  it("keeps school, new JavaScript, legacy platform and Python data isolated for the same access code", () => {
     const { storage, store } = memoryStorage();
     const schoolKey = grade11SchoolProgressStorageKey("IDA-STUDENT-A");
-    const platformKey = grade11PlatformProgressStorageKey("IDA-STUDENT-A");
+    const legacyPlatformKey =
+      grade11PlatformProgressStorageKey("IDA-STUDENT-A");
+    const javascriptKey =
+      grade11JavaScriptProgressStorageKey("IDA-STUDENT-A");
+    const pythonKey = grade11PythonProgressStorageKey("IDA-STUDENT-A");
     const grade10Key = grade10ProgressStorageKey("IDA-STUDENT-A");
 
     let school = createEmptyGrade11Progress();
@@ -184,19 +227,79 @@ describe("Grade 11 progress storage", () => {
     });
     saveGrade11Progress(storage, schoolKey, school);
 
-    let platform = createEmptyGrade11Progress();
-    platform = recordGrade11ObjectiveAttempt(platform, "g11p-1-q01", 2, false);
-    saveGrade11Progress(storage, platformKey, platform);
+    let legacyPlatform = createEmptyGrade11Progress();
+    legacyPlatform = recordGrade11ObjectiveAttempt(
+      legacyPlatform,
+      "g11p-1-q01",
+      2,
+      false,
+    );
+    saveGrade11Progress(storage, legacyPlatformKey, legacyPlatform);
+
+    let javascript = createEmptyGrade11Progress();
+    javascript = recordGrade11ObjectiveAttempt(
+      javascript,
+      "g11js-predict-1",
+      2,
+      true,
+    );
+    javascript = upsertGrade11Essay(javascript, "g11js-1-q01", {
+      attempt: 'console.log("LOCAL");',
+      revealed: true,
+      status: "mastered",
+    });
+    saveGrade11Progress(storage, javascriptKey, javascript);
+
+    let python = createEmptyGrade11Progress();
+    python = recordGrade11ObjectiveAttempt(python, "g11py-predict-1", 2, true);
+    python = upsertGrade11Essay(python, "g11py-1-q01", {
+      attempt: "print('hello')",
+      revealed: true,
+      status: "mastered",
+    });
+    saveGrade11Progress(storage, pythonKey, python);
 
     const loadedSchool = loadGrade11Progress(storage, schoolKey);
-    const loadedPlatform = loadGrade11Progress(storage, platformKey);
+    const loadedLegacyPlatform = loadGrade11Progress(
+      storage,
+      legacyPlatformKey,
+    );
+    const loadedJavaScript = loadGrade11Progress(storage, javascriptKey);
+    const loadedPython = loadGrade11Progress(storage, pythonKey);
     expect(loadedSchool.objective["g11-1-1-q03"]!.attempts).toHaveLength(1);
     expect(loadedSchool.essay["g11-1-1-q01"]!.status).toBe("mastered");
-    expect(loadedSchool.objective["g11p-1-q01"]).toBeUndefined();
-    expect(loadedPlatform.objective["g11p-1-q01"]!.attempts).toHaveLength(1);
-    expect(loadedPlatform.objective["g11-1-1-q03"]).toBeUndefined();
-    expect(loadedPlatform.essay).toEqual({});
+    expect(loadedSchool.objective["g11js-predict-1"]).toBeUndefined();
+    expect(loadedSchool.objective["g11py-predict-1"]).toBeUndefined();
+    expect(loadedLegacyPlatform.objective["g11p-1-q01"]!.attempts).toHaveLength(
+      1,
+    );
+    expect(loadedLegacyPlatform.objective["g11js-predict-1"]).toBeUndefined();
+    expect(loadedJavaScript.objective["g11js-predict-1"]!.attempts).toHaveLength(
+      1,
+    );
+    expect(loadedJavaScript.essay["g11js-1-q01"]).toMatchObject({
+      attempt: 'console.log("LOCAL");',
+      revealed: true,
+      status: "mastered",
+    });
+    expect(loadedJavaScript.objective["g11p-1-q01"]).toBeUndefined();
+    expect(loadedJavaScript.objective["g11py-predict-1"]).toBeUndefined();
+    expect(loadedJavaScript.essay["g11py-1-q01"]).toBeUndefined();
+    expect(loadedJavaScript.essay["g11-1-1-q01"]).toBeUndefined();
+    expect(loadedPython.objective["g11py-predict-1"]!.attempts).toHaveLength(1);
+    expect(loadedPython.essay["g11py-1-q01"]).toMatchObject({
+      attempt: "print('hello')",
+      revealed: true,
+      status: "mastered",
+    });
+    expect(loadedPython.objective["g11js-predict-1"]).toBeUndefined();
+    expect(loadedPython.objective["g11p-1-q01"]).toBeUndefined();
+    expect(loadedPython.essay["g11-1-1-q01"]).toBeUndefined();
+    expect(loadedPython.objective["g11-1-1-q03"]).toBeUndefined();
     expect(store.has(grade10Key)).toBe(false);
+    expect(store.has("idev-grade10-platform-questions-v1:IDA-STUDENT-A")).toBe(
+      false,
+    );
   });
 
   it("recovers from corrupt or partial storage and ignores invalid records", () => {

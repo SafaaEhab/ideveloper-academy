@@ -3,6 +3,8 @@ import {
   GRADE11_ESSAY_QUESTION_COUNT,
   GRADE11_LESSON_COUNT,
   GRADE11_OBJECTIVE_QUESTION_COUNT,
+  GRADE11_PLATFORM_TOTAL_LESSON_COUNT,
+  GRADE11_PLATFORM_TOTAL_QUESTION_COUNT,
   GRADE11_QUESTION_BANK_PHASE,
   GRADE11_QUESTION_COUNT,
   GRADE11_QUESTIONS_PER_LESSON,
@@ -10,6 +12,7 @@ import {
   allGrade11Questions,
   areAllGrade11LessonsComplete,
   completedGrade11LessonCount,
+  completedGrade11PlatformTotalLessonCount,
   grade11Chapters,
   grade11EssayQuestions,
   grade11ObjectiveQuestions,
@@ -19,14 +22,31 @@ import {
 } from "./grade11Curriculum";
 import {
   GRADE11_PLATFORM_LESSON_COUNT,
+  GRADE11_PLATFORM_OBJECTIVE_QUESTION_COUNT,
   GRADE11_PLATFORM_QUESTION_COUNT,
   GRADE11_PLATFORM_QUESTION_COUNTS,
+  GRADE11_PLATFORM_WRITTEN_QUESTION_COUNT,
   allGrade11PlatformLessons,
   allGrade11PlatformQuestions,
   areAllGrade11PlatformLessonsComplete,
   completedGrade11PlatformLessonCount,
+  grade11PlatformObjectiveQuestions,
   grade11PlatformQuestionGroups,
+  grade11PlatformWrittenQuestions,
 } from "./grade11PlatformCurriculum";
+import {
+  GRADE11_PYTHON_LESSON_COUNT,
+  GRADE11_PYTHON_OBJECTIVE_QUESTION_COUNT,
+  GRADE11_PYTHON_QUESTION_COUNT,
+  GRADE11_PYTHON_WRITTEN_QUESTION_COUNT,
+  allGrade11PlatformPythonLessons,
+  allGrade11PlatformPythonQuestions,
+  areAllGrade11PythonLessonsComplete,
+  completedGrade11PythonLessonCount,
+  grade11PlatformPythonObjectiveQuestions,
+  grade11PlatformPythonQuestionGroups,
+  grade11PlatformPythonWrittenQuestions,
+} from "./grade11PlatformPythonCurriculum";
 import {
   allGrade10PlatformLessons,
   allGrade10PlatformQuestions,
@@ -297,65 +317,391 @@ describe("Grade 11 school track data", () => {
   });
 });
 
-describe("Grade 11 platform track data reuses Grade 10 content", () => {
-  it("derives 8 lessons and 184 questions with independent g11p ids and identical content", () => {
-    expect(allGrade11PlatformLessons).toHaveLength(8);
-    expect(GRADE11_PLATFORM_LESSON_COUNT).toBe(8);
-    expect(allGrade11PlatformQuestions).toHaveLength(184);
-    expect(GRADE11_PLATFORM_QUESTION_COUNT).toBe(184);
-    expect(GRADE11_PLATFORM_QUESTION_COUNTS).toEqual([
-      24, 24, 24, 24, 24, 24, 24, 16,
+describe("Grade 11 platform JavaScript branch", () => {
+  const JS_FORBIDDEN_TERMS = [
+    /qureo/i,
+    /الملزمة/,
+    /صفحات\s*PDF/i,
+    /موضوعات\s*لاحقة/,
+    /python-javascript-summary/i,
+    /opencode/i,
+    /الملخص/,
+  ];
+
+  it("publishes 14 ordered JavaScript lessons with idea, example/output and common mistake", () => {
+    expect(allGrade11PlatformLessons).toHaveLength(14);
+    expect(GRADE11_PLATFORM_LESSON_COUNT).toBe(14);
+    expect(allGrade11PlatformLessons.map(lesson => lesson.number)).toEqual(
+      [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14],
+    );
+    expect(allGrade11PlatformLessons.map(lesson => lesson.id)).toEqual([
+      "g11js-1",
+      "g11js-2",
+      "g11js-3",
+      "g11js-4",
+      "g11js-5",
+      "g11js-6",
+      "g11js-7",
+      "g11js-8",
+      "g11js-9",
+      "g11js-10",
+      "g11js-11",
+      "g11js-12",
+      "g11js-13",
+      "g11js-14",
     ]);
-    expect(grade11PlatformQuestionGroups.map(group => group.questions.length)).toEqual([
-      24, 24, 24, 24, 24, 24, 24, 16,
+    expect(allGrade11PlatformLessons.map(lesson => lesson.title)).toEqual([
+      "البداية وconsole.log",
+      "الحسابات والنصوص",
+      "المتغيرات: let وconst",
+      "أنواع البيانات والتحويل",
+      "الشرط if وelse if وelse",
+      "المقارنة والعوامل المنطقية",
+      "switch وباقي القسمة",
+      "التكرار: while وfor",
+      "الدوال وإرجاع النتائج",
+      "المصفوفات: إنشاء ووصول وطول",
+      "عمليات المصفوفة وfor...of",
+      "HTML وCSS وجافا سكريبت في صفحة",
+      "شروط وتكرار متقدم والمخطط الانسيابي",
+      "بناء موقع صغير خطوة بخطوة",
     ]);
+
+    for (const lesson of allGrade11PlatformLessons) {
+      expect(lesson.sections.map(section => section.title), lesson.id).toEqual([
+        "الفكرة ببساطة",
+        "مثال وناتج",
+        "خطأ شائع",
+      ]);
+      const blocks = lesson.sections.flatMap(section => section.blocks);
+      const paragraph = blocks.find(block => block.kind === "paragraph");
+      expect(paragraph, lesson.id).toBeDefined();
+      if (paragraph && paragraph.kind === "paragraph") {
+        expect(paragraph.text.trim().length, lesson.id).toBeGreaterThan(0);
+        expect(paragraph.text, lesson.id).not.toMatch(
+          /\*\*(?:الفكرة|مثال|الناتج|خطأ)/,
+        );
+        expect(paragraph.text, lesson.id).not.toContain("`");
+      }
+      const code = blocks.find(block => block.kind === "code");
+      expect(code, lesson.id).toBeDefined();
+      if (code && code.kind === "code") {
+        expect(code.code.trim().length, lesson.id).toBeGreaterThan(0);
+        expect(code.output.trim().length, lesson.id).toBeGreaterThan(0);
+        expect(code.code, lesson.id).toMatch(
+          /console\.log|let |const |function |switch|for |while|if |<h1|<input|<button/,
+        );
+      }
+      const mistake = blocks.find(
+        block => block.kind === "callout" && block.tone === "warning",
+      );
+      expect(mistake, lesson.id).toBeDefined();
+      if (mistake && mistake.kind === "callout") {
+        expect(mistake.text.trim().length, lesson.id).toBeGreaterThan(0);
+      }
+    }
+
+    const strings = allStrings(allGrade11PlatformLessons);
+    for (const value of strings) {
+      for (const forbidden of JS_FORBIDDEN_TERMS) {
+        expect(value, value).not.toMatch(forbidden);
+      }
+    }
+  });
+
+  it("publishes 27 JavaScript exercises in a separate bank covering all requested exercise families", () => {
+    expect(allGrade11PlatformQuestions).toHaveLength(27);
+    expect(GRADE11_PLATFORM_QUESTION_COUNT).toBe(27);
+    expect(GRADE11_PLATFORM_OBJECTIVE_QUESTION_COUNT).toBe(5);
+    expect(GRADE11_PLATFORM_WRITTEN_QUESTION_COUNT).toBe(22);
+    expect(grade11PlatformObjectiveQuestions).toHaveLength(5);
+    expect(grade11PlatformWrittenQuestions).toHaveLength(22);
+    expect(GRADE11_PLATFORM_QUESTION_COUNTS).toEqual(Array(14).fill(1));
     expect(
-      allGrade11PlatformLessons.every(lesson => lesson.id.startsWith("g11p-")),
-    ).toBe(true);
+      allGrade11PlatformQuestions.map(question => question.order),
+    ).toEqual(Array.from({ length: 27 }, (_, index) => index + 1));
     expect(
-      allGrade11PlatformQuestions.every(question => question.id.startsWith("g11p-")),
-    ).toBe(true);
+      new Set(allGrade11PlatformQuestions.map(question => question.id)).size,
+    ).toBe(27);
     expect(
       allGrade11PlatformQuestions.every(question =>
-        question.lessonId.startsWith("g11p-"),
+        question.id.startsWith("g11js-"),
       ),
     ).toBe(true);
+    expect(
+      grade11PlatformQuestionGroups.map(group => group.questions.length),
+    ).toEqual([...Array(14).fill(1), 5, 4, 4]);
+    expect(grade11PlatformQuestionGroups).toHaveLength(17);
 
-    const grade10LessonIds = new Set(allGrade10PlatformLessons.map(lesson => lesson.id));
-    const grade10QuestionIds = new Set(allGrade10PlatformQuestions.map(question => question.id));
+    expect(
+      allGrade11PlatformQuestions.filter(question =>
+        question.label.startsWith("جافا-"),
+      ),
+    ).toHaveLength(14);
+    expect(
+      allGrade11PlatformQuestions.filter(question =>
+        question.label.startsWith("توقع-"),
+      ),
+    ).toHaveLength(5);
+    expect(
+      allGrade11PlatformQuestions.filter(question =>
+        question.label.startsWith("تصحيح-"),
+      ),
+    ).toHaveLength(4);
+    expect(
+      allGrade11PlatformQuestions.filter(question =>
+        question.label.startsWith("تطبيق-"),
+      ),
+    ).toHaveLength(4);
+
+    const grade10LessonIds = new Set(
+      allGrade10PlatformLessons.map(lesson => lesson.id),
+    );
+    const grade10QuestionIds = new Set(
+      allGrade10PlatformQuestions.map(question => question.id),
+    );
+    const pythonQuestionIds = new Set(
+      allGrade11PlatformPythonQuestions.map(question => question.id),
+    );
     expect(
       allGrade11PlatformLessons.some(lesson => grade10LessonIds.has(lesson.id)),
     ).toBe(false);
     expect(
-      allGrade11PlatformQuestions.some(question => grade10QuestionIds.has(question.id)),
+      allGrade11PlatformQuestions.some(
+        question =>
+          grade10QuestionIds.has(question.id) ||
+          pythonQuestionIds.has(question.id),
+      ),
     ).toBe(false);
+    expect(allGrade10PlatformLessons).toHaveLength(8);
+    expect(allGrade10PlatformQuestions).toHaveLength(184);
 
-    expect(
-      JSON.parse(
-        JSON.stringify(allGrade11PlatformLessons).replaceAll("g11p-", "g10p-"),
-      ),
-    ).toEqual(JSON.parse(JSON.stringify(allGrade10PlatformLessons)));
-    expect(
-      JSON.parse(
-        JSON.stringify(allGrade11PlatformQuestions).replaceAll("g11p-", "g10p-"),
-      ),
-    ).toEqual(JSON.parse(JSON.stringify(allGrade10PlatformQuestions)));
+    for (const question of allGrade11PlatformQuestions) {
+      expect(question.prompt.trim().length, question.id).toBeGreaterThan(0);
+      expect(question.explanation.trim().length, question.id).toBeGreaterThan(0);
+      if (question.kind === "objective") {
+        expect(question.options.length, question.id).toBeGreaterThanOrEqual(2);
+        expect(question.answer, question.id).toBeGreaterThanOrEqual(0);
+        expect(question.answer, question.id).toBeLessThan(
+          question.options.length,
+        );
+        expect(question.answerText, question.id).toBe(
+          question.options[question.answer],
+        );
+      } else {
+        expect(question.modelAnswerCode.trim().length, question.id).toBeGreaterThan(
+          0,
+        );
+      }
+    }
 
+    const allText = allStrings([
+      allGrade11PlatformLessons,
+      allGrade11PlatformQuestions,
+    ]).join("\n");
+    for (const keyword of [
+      "console.log",
+      "let",
+      "const",
+      "else if",
+      "switch",
+      "while",
+      "for...of",
+      "function",
+      "return",
+      "HTML",
+      "CSS",
+      "querySelector",
+      "onclick",
+      "المخطط الانسيابي",
+      "بناء موقع صغير",
+    ]) {
+      expect(allText, keyword).toContain(keyword);
+    }
+
+    for (const value of allStrings(allGrade11PlatformQuestions)) {
+      for (const forbidden of JS_FORBIDDEN_TERMS) {
+        expect(value, value).not.toMatch(forbidden);
+      }
+    }
+  });
+
+  it("keeps new JavaScript helpers independent from Grade 10 and Python", () => {
+    const jsIds = allGrade11PlatformLessons.map(lesson => lesson.id);
+    const pythonIds = allGrade11PlatformPythonLessons.map(lesson => lesson.id);
     expect(areAllGrade11PlatformLessonsComplete([])).toBe(false);
-    expect(
-      areAllGrade11PlatformLessonsComplete(
-        allGrade11PlatformLessons.map(lesson => lesson.id),
-      ),
-    ).toBe(true);
-    expect(
-      completedGrade11PlatformLessonCount(
-        allGrade11PlatformLessons.slice(0, 3).map(lesson => lesson.id),
-      ),
-    ).toBe(3);
+    expect(areAllGrade11PlatformLessonsComplete(jsIds.slice(0, -1))).toBe(false);
+    expect(areAllGrade11PlatformLessonsComplete(jsIds)).toBe(true);
+    expect(completedGrade11PlatformLessonCount(jsIds.slice(0, 3))).toBe(3);
+    expect(completedGrade11PlatformLessonCount(pythonIds)).toBe(0);
     expect(
       completedGrade11PlatformLessonCount(
         allGrade10PlatformLessons.map(lesson => lesson.id),
       ),
     ).toBe(0);
+  });
+});
+
+describe("Grade 11 platform Python branch", () => {
+  const PYTHON_FORBIDDEN_TERMS = [
+    /الملزمة/,
+    /صفحات\s*PDF/i,
+    /موضوعات\s*لاحقة/,
+    /python-javascript-summary/i,
+    /opencode/i,
+    /الملخص/,
+  ];
+
+  it("publishes 12 ordered Python lessons with idea, example/output and common mistake", () => {
+    expect(allGrade11PlatformPythonLessons).toHaveLength(12);
+    expect(GRADE11_PYTHON_LESSON_COUNT).toBe(12);
+    expect(allGrade11PlatformPythonLessons.map(lesson => lesson.number)).toEqual(
+      [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+    );
+    expect(allGrade11PlatformPythonLessons.map(lesson => lesson.id)).toEqual([
+      "g11py-1",
+      "g11py-2",
+      "g11py-3",
+      "g11py-4",
+      "g11py-5",
+      "g11py-6",
+      "g11py-7",
+      "g11py-8",
+      "g11py-9",
+      "g11py-10",
+      "g11py-11",
+      "g11py-12",
+    ]);
+    expect(allGrade11PlatformPythonLessons.map(lesson => lesson.title)).toEqual([
+      "البداية والطباعة",
+      "الحسابات والنصوص",
+      "المتغيرات وأنواع البيانات",
+      "الشرط if",
+      "if وelse وelif",
+      "المقارنات والعوامل المنطقية وbool",
+      "التكرار: while وfor",
+      "الدوال: تعريف واستدعاء وإرجاع",
+      "دوال متقدمة وإرجاع أكثر من قيمة",
+      "القوائم: إنشاء ووصول وتعديل",
+      "القوائم مع التكرار والحسابات",
+      "المخطط الانسيابي وخطة الحل",
+    ]);
+
+    for (const lesson of allGrade11PlatformPythonLessons) {
+      expect(lesson.sections.map(section => section.title), lesson.id).toEqual([
+        "الفكرة ببساطة",
+        "مثال وناتج",
+        "خطأ شائع",
+      ]);
+      const blocks = lesson.sections.flatMap(section => section.blocks);
+      const code = blocks.find(block => block.kind === "code");
+      expect(code, lesson.id).toBeDefined();
+      if (code && code.kind === "code") {
+        expect(code.code.trim().length, lesson.id).toBeGreaterThan(0);
+        expect(code.output.trim().length, lesson.id).toBeGreaterThan(0);
+        expect(code.code, lesson.id).toMatch(/print|if |for |def |input|append|=/);
+      }
+      const mistake = blocks.find(
+        block => block.kind === "callout" && block.tone === "warning",
+      );
+      expect(mistake, lesson.id).toBeDefined();
+    }
+
+    const strings = allStrings(allGrade11PlatformPythonLessons);
+    for (const value of strings) {
+      for (const forbidden of PYTHON_FORBIDDEN_TERMS) {
+        expect(value, value).not.toMatch(forbidden);
+      }
+    }
+  });
+
+  it("publishes 25 exercises in a separate bank with answers and explanations", () => {
+    expect(allGrade11PlatformPythonQuestions).toHaveLength(25);
+    expect(GRADE11_PYTHON_QUESTION_COUNT).toBe(25);
+    expect(GRADE11_PYTHON_OBJECTIVE_QUESTION_COUNT).toBe(5);
+    expect(GRADE11_PYTHON_WRITTEN_QUESTION_COUNT).toBe(20);
+    expect(grade11PlatformPythonObjectiveQuestions).toHaveLength(5);
+    expect(grade11PlatformPythonWrittenQuestions).toHaveLength(20);
+    expect(
+      allGrade11PlatformPythonQuestions.map(question => question.order),
+    ).toEqual(Array.from({ length: 25 }, (_, index) => index + 1));
+    expect(
+      new Set(allGrade11PlatformPythonQuestions.map(question => question.id))
+        .size,
+    ).toBe(25);
+    expect(
+      allGrade11PlatformPythonQuestions.every(question =>
+        question.id.startsWith("g11py-"),
+      ),
+    ).toBe(true);
+
+    const jsIds = new Set(allGrade11PlatformQuestions.map(question => question.id));
+    const grade10Ids = new Set(
+      allGrade10PlatformQuestions.map(question => question.id),
+    );
+    expect(
+      allGrade11PlatformPythonQuestions.some(
+        question => jsIds.has(question.id) || grade10Ids.has(question.id),
+      ),
+    ).toBe(false);
+
+    expect(grade11PlatformPythonQuestionGroups).toHaveLength(15);
+    expect(
+      new Set(grade11PlatformPythonQuestionGroups.map(group => group.id)).size,
+    ).toBe(15);
+    expect(
+      grade11PlatformPythonQuestionGroups.reduce(
+        (total, group) => total + group.questions.length,
+        0,
+      ),
+    ).toBe(25);
+
+    for (const question of allGrade11PlatformPythonQuestions) {
+      expect(question.prompt.trim().length, question.id).toBeGreaterThan(0);
+      expect(question.explanation.trim().length, question.id).toBeGreaterThan(
+        0,
+      );
+      if (question.kind === "objective") {
+        expect(question.options.length, question.id).toBeGreaterThanOrEqual(2);
+        expect(question.answer, question.id).toBeGreaterThanOrEqual(0);
+        expect(question.answer, question.id).toBeLessThan(
+          question.options.length,
+        );
+        expect(question.answerText, question.id).toBe(
+          question.options[question.answer],
+        );
+      } else {
+        expect(question.modelAnswerCode.trim().length, question.id).toBeGreaterThan(
+          0,
+        );
+      }
+    }
+
+    for (const value of allStrings(allGrade11PlatformPythonQuestions)) {
+      for (const forbidden of PYTHON_FORBIDDEN_TERMS) {
+        expect(value, value).not.toMatch(forbidden);
+      }
+    }
+  });
+
+  it("keeps Python progress helpers and platform totals independent", () => {
+    const pythonIds = allGrade11PlatformPythonLessons.map(lesson => lesson.id);
+    const jsIds = allGrade11PlatformLessons.map(lesson => lesson.id);
+    expect(areAllGrade11PythonLessonsComplete([])).toBe(false);
+    expect(
+      areAllGrade11PythonLessonsComplete(pythonIds.slice(0, -1)),
+    ).toBe(false);
+    expect(areAllGrade11PythonLessonsComplete(pythonIds)).toBe(true);
+    expect(completedGrade11PythonLessonCount(pythonIds.slice(0, 4))).toBe(4);
+    expect(completedGrade11PythonLessonCount(jsIds)).toBe(0);
+    expect(completedGrade11PlatformLessonCount(pythonIds)).toBe(0);
+    expect(GRADE11_PLATFORM_TOTAL_LESSON_COUNT).toBe(26);
+    expect(GRADE11_PLATFORM_TOTAL_QUESTION_COUNT).toBe(52);
+    expect(
+      completedGrade11PlatformTotalLessonCount([
+        ...jsIds.slice(0, 2),
+        ...pythonIds.slice(0, 3),
+      ]),
+    ).toBe(5);
   });
 });

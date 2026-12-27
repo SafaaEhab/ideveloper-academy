@@ -1,34 +1,18 @@
-import { useMemo, useState } from "react";
-import { BookOpen, CheckCircle2, Map, Target } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { useState } from "react";
+import { ArrowRight, Code2, GraduationCap, RefreshCw, Terminal } from "lucide-react";
 import { Progress } from "@/components/ui/progress";
-import Grade10PlatformLessonContent from "@/components/Grade10PlatformLessonContent";
-import Grade10QuestionCard from "@/components/Grade10QuestionCard";
-import { renderGrade10PlatformQuestionContent } from "@/components/Grade10PlatformQuestionContent";
+import Grade11JavaScriptPlatformPortal from "@/components/Grade11JavaScriptPlatformPortal";
+import Grade11PlatformPythonPortal from "@/components/Grade11PlatformPythonPortal";
 import {
-  GRADE11_PLATFORM_QUESTION_COUNT,
-  allGrade11PlatformLessons,
-  allGrade11PlatformQuestions,
   completedGrade11PlatformLessonCount,
-  grade11PlatformQuestionGroups,
+  GRADE11_PLATFORM_LESSON_COUNT,
+  GRADE11_PLATFORM_QUESTION_COUNT,
 } from "@/data/grade11PlatformCurriculum";
-import { useGrade11Progress } from "@/hooks/useGrade11Progress";
-import { sanitizeGrade10DisplayText } from "@/lib/grade10Display";
-import { summarizeGrade11ObjectiveProgress } from "@/lib/grade11Progress";
-
-function scrollToId(id: string) {
-  if (typeof window === "undefined") return;
-  window.setTimeout(
-    () =>
-      document.getElementById(id)?.scrollIntoView({
-        behavior: "smooth",
-        block: "start",
-      }),
-    20,
-  );
-}
+import {
+  completedGrade11PythonLessonCount,
+  GRADE11_PYTHON_LESSON_COUNT,
+  GRADE11_PYTHON_QUESTION_COUNT,
+} from "@/data/grade11PlatformPythonCurriculum";
 
 export type Grade11PlatformPortalProps = {
   accessCode: string | null | undefined;
@@ -37,423 +21,199 @@ export type Grade11PlatformPortalProps = {
   completePending?: boolean;
 };
 
+type Grade11PlatformLanguage = "javascript" | "python";
+
+function percent(completed: number, total: number): number {
+  if (total <= 0) return 0;
+  return Math.min(100, Math.max(0, Math.round((completed / total) * 100)));
+}
+
 /**
- * Independent «منهج المنصة» track for Grade 11:
- *  - reuses the 8 JavaScript lessons from the Grade 10 platform content with
- *    Grade 11 namespaced ids (`g11p-1`…`g11p-8`);
- *  - lesson completion is stored with the student's account under course
- *    `Grade11`, never touching Grade 10;
- *  - 184 interactive questions (24×7 + 16) are open from first entry without
- *    any lesson-completion gate;
- *  - question attempts live in the Grade 11 platform-only localStorage key.
+ * «منهج المنصة» in Grade 11 is a language chooser that opens one of two fully
+ * independent branches:
+ *  - «جافا سكريبت» — 14 lessons / 27 exercises from the JavaScript section,
+ *    with its own ids, progress key and always-open question bank;
+ *  - «بايثون» — 12 lessons / 25 exercises with its own ids, progress key and
+ *    always-open question bank.
  */
-export default function Grade11PlatformPortal({
-  accessCode,
-  completedLessonIds,
-  onToggleLessonComplete,
-  completePending = false,
-}: Grade11PlatformPortalProps) {
-  const questionProgress = useGrade11Progress(accessCode ?? null, "platform");
-  const [selectedLessonId, setSelectedLessonId] = useState(
-    allGrade11PlatformLessons[0]!.id,
+export default function Grade11PlatformPortal(props: Grade11PlatformPortalProps) {
+  const [language, setLanguage] = useState<Grade11PlatformLanguage | null>(null);
+  const javascriptCompleted = completedGrade11PlatformLessonCount(
+    props.completedLessonIds,
   );
-  const [showQuestions, setShowQuestions] = useState(false);
-  const [questionLessonNumber, setQuestionLessonNumber] = useState(1);
-
-  const completedSet = useMemo(
-    () =>
-      new Set(
-        allGrade11PlatformLessons
-          .map(lesson => lesson.id)
-          .filter(id => completedLessonIds.includes(id)),
-      ),
-    [completedLessonIds],
-  );
-  const completedCount = completedGrade11PlatformLessonCount(completedLessonIds);
-  const completionPercent = Math.round(
-    (completedCount / allGrade11PlatformLessons.length) * 100,
-  );
-  const selectedLesson =
-    allGrade11PlatformLessons.find(lesson => lesson.id === selectedLessonId) ??
-    allGrade11PlatformLessons[0]!;
-  const activeGroup =
-    grade11PlatformQuestionGroups.find(
-      group => group.lessonNumber === questionLessonNumber,
-    ) ?? grade11PlatformQuestionGroups[0]!;
-  const activeGroupProgress = summarizeGrade11ObjectiveProgress(
-    activeGroup.questions,
-    questionProgress.state.objective,
-  );
-  const totalQuestionsProgress = summarizeGrade11ObjectiveProgress(
-    allGrade11PlatformQuestions,
-    questionProgress.state.objective,
+  const pythonCompleted = completedGrade11PythonLessonCount(
+    props.completedLessonIds,
   );
 
-  const selectPlatformLesson = (lessonId: string) => {
-    setSelectedLessonId(lessonId);
-    setShowQuestions(false);
-    scrollToId("grade11-platform-lesson-detail");
-  };
+  if (language === null) {
+    return (
+      <div
+        dir="rtl"
+        data-grade11-platform-portal
+        data-grade11-platform-language-view="chooser"
+        className="scroll-mt-6"
+      >
+        <section
+          data-grade11-platform-language-chooser
+          className="rounded-[2rem] border border-primary/20 bg-gradient-to-br from-sky-500/10 via-card to-card p-5 shadow-sm sm:p-8"
+        >
+          <div className="max-w-2xl">
+            <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-primary/20 bg-background/70 px-3 py-1 text-xs font-semibold text-primary">
+              <GraduationCap className="h-4 w-4" />
+              تانية بكالوريا · منهج المنصة
+            </div>
+            <h2 className="text-2xl font-bold text-foreground sm:text-3xl">
+              اختر اللغة التي تريد دراستها في منهج المنصة
+            </h2>
+            <p className="mt-2 text-sm leading-7 text-muted-foreground sm:text-base">
+              لغتان مستقلتان تمامًا في الدروس والأسئلة والتقدم. يمكنك التبديل
+              بينهما في أي وقت دون فقدان تقدمك أو محاولاتك، وبنك الأسئلة متاح
+              من أول دخول في كلتيهما.
+            </p>
+          </div>
+
+          <div className="mt-6 grid gap-4 md:grid-cols-2">
+            <button
+              type="button"
+              data-grade11-platform-language-option="javascript"
+              onClick={() => setLanguage("javascript")}
+              className="group flex h-full flex-col rounded-[1.5rem] border border-border bg-card/85 p-5 text-start transition hover:-translate-y-0.5 hover:border-amber-500/50 hover:shadow-lg sm:p-6"
+            >
+              <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-500/10 text-amber-700 dark:text-amber-300">
+                <Code2 className="h-6 w-6" />
+              </span>
+              <span className="mt-4 block text-xl font-bold text-foreground sm:text-2xl">
+                جافا سكريبت
+              </span>
+              <span className="mt-2 block text-sm leading-7 text-muted-foreground">
+                {`${GRADE11_PLATFORM_LESSON_COUNT} درسًا مرتبة، و${GRADE11_PLATFORM_QUESTION_COUNT} سؤالًا تفاعليًا متاحًا من أول دخول دون انتظار إكمال الدروس.`}
+              </span>
+              <span className="mt-5 block w-full">
+                <span className="flex items-center justify-between text-xs font-semibold text-muted-foreground sm:text-sm">
+                  <span>
+                    الدروس المكتملة: {javascriptCompleted}/
+                    {GRADE11_PLATFORM_LESSON_COUNT}
+                  </span>
+                  <span>
+                    {percent(
+                      javascriptCompleted,
+                      GRADE11_PLATFORM_LESSON_COUNT,
+                    )}
+                    %
+                  </span>
+                </span>
+                <Progress
+                  value={percent(
+                    javascriptCompleted,
+                    GRADE11_PLATFORM_LESSON_COUNT,
+                  )}
+                  className="mt-2 h-2"
+                />
+              </span>
+              <span className="mt-5 inline-flex items-center gap-2 text-sm font-semibold text-amber-700 dark:text-amber-300">
+                افتح جافا سكريبت
+                <ArrowRight className="h-4 w-4 transition group-hover:-translate-x-1" />
+              </span>
+            </button>
+
+            <button
+              type="button"
+              data-grade11-platform-language-option="python"
+              onClick={() => setLanguage("python")}
+              className="group flex h-full flex-col rounded-[1.5rem] border border-border bg-gradient-to-br from-emerald-500/10 via-card to-card p-5 text-start transition hover:-translate-y-0.5 hover:border-emerald-500/50 hover:shadow-lg sm:p-6"
+            >
+              <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-500/10 text-emerald-700 dark:text-emerald-300">
+                <Terminal className="h-6 w-6" />
+              </span>
+              <span className="mt-4 block text-xl font-bold text-foreground sm:text-2xl">
+                بايثون
+              </span>
+              <span className="mt-2 block text-sm leading-7 text-muted-foreground">
+                {`${GRADE11_PYTHON_LESSON_COUNT} درسًا مرتبة، و${GRADE11_PYTHON_QUESTION_COUNT} سؤالًا تفاعليًا متاحًا من أول دخول دون انتظار إكمال الدروس.`}
+              </span>
+              <span className="mt-5 block w-full">
+                <span className="flex items-center justify-between text-xs font-semibold text-muted-foreground sm:text-sm">
+                  <span>
+                    الدروس المكتملة: {pythonCompleted}/
+                    {GRADE11_PYTHON_LESSON_COUNT}
+                  </span>
+                  <span>
+                    {percent(pythonCompleted, GRADE11_PYTHON_LESSON_COUNT)}%
+                  </span>
+                </span>
+                <Progress
+                  value={percent(pythonCompleted, GRADE11_PYTHON_LESSON_COUNT)}
+                  className="mt-2 h-2"
+                />
+              </span>
+              <span className="mt-5 inline-flex items-center gap-2 text-sm font-semibold text-emerald-700 dark:text-emerald-300">
+                افتح بايثون
+                <ArrowRight className="h-4 w-4 transition group-hover:-translate-x-1" />
+              </span>
+            </button>
+          </div>
+        </section>
+      </div>
+    );
+  }
 
   return (
     <div
       dir="rtl"
       data-grade11-platform-portal
-      className="scroll-mt-6 space-y-8"
+      data-grade11-platform-language-view={language}
+      className="scroll-mt-6 space-y-5"
     >
-      <Card className="overflow-hidden rounded-[2rem] border-primary/20 bg-gradient-to-br from-primary/15 via-card to-card">
-        <CardContent className="p-6 md:p-8">
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <div className="mb-2 inline-flex items-center gap-2 rounded-full border border-primary/20 bg-background/70 px-3 py-1 text-xs font-semibold text-primary">
-                <BookOpen className="h-3.5 w-3.5" />
-                تانية بكالوريا · منهج المنصة
-              </div>
-              <h2 className="text-2xl font-bold sm:text-3xl">منهج المنصة</h2>
-              <p className="mt-2 max-w-2xl text-sm leading-7 text-muted-foreground sm:text-base">
-                مسار جافاسكربت من {allGrade11PlatformLessons.length} دروس مرتبة
-                كما في المنهج، ثم بنك أسئلة تفاعلي من{" "}
-                {GRADE11_PLATFORM_QUESTION_COUNT} سؤالًا متاح من أول دخول دون
-                انتظار إكمال الدروس.
-              </p>
-            </div>
-            <div className="hidden rounded-2xl bg-primary/10 p-4 text-primary sm:block">
-              <Target className="h-7 w-7" />
-            </div>
-          </div>
-          <div className="mt-7 flex items-center justify-between text-sm sm:text-base">
-            <span>تقدمك في منهج المنصة</span>
-            <b>
-              {completedCount}/{allGrade11PlatformLessons.length} ·{" "}
-              {completionPercent}%
-            </b>
-          </div>
-          <Progress value={completionPercent} className="mt-2 h-3" />
-          <p className="mt-2 text-[13px] leading-6 text-muted-foreground">
-            شريط تقدم الدروس محفوظ في حسابك على الخادم ويُحدَّث تلقائيًا، وتقدم
-            الأسئلة محفوظ على هذا الجهاز. هذا المسار مستقل عن المناهج الأخرى
-            وعن منهج المدرسة.
-          </p>
-        </CardContent>
-      </Card>
-
-      <div className="grid gap-8 lg:grid-cols-[.7fr_1.3fr]">
-        <aside className="min-w-0 space-y-4">
-          <div
-            data-grade11-platform-lessons-card
-            className="rounded-2xl border border-border bg-card p-4"
+      <div
+        data-grade11-platform-language-switch
+        className="mb-2 flex flex-col gap-3 rounded-2xl border border-border bg-card/75 p-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between"
+      >
+        <div className="grid w-full grid-cols-2 gap-1.5 sm:w-auto">
+          <button
+            type="button"
+            data-grade11-platform-language-tab="javascript"
+            aria-pressed={language === "javascript"}
+            onClick={() => setLanguage("javascript")}
+            className={`inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-2 text-[11px] font-semibold transition sm:gap-2 sm:px-3 sm:text-sm ${
+              language === "javascript"
+                ? "bg-primary text-primary-foreground shadow-sm"
+                : "text-muted-foreground hover:bg-muted/70 hover:text-foreground"
+            }`}
           >
-            <div className="mb-4 flex items-center justify-between">
-              <div className="flex items-center gap-2 text-sm font-semibold sm:text-base">
-                <Map className="h-4 w-4 text-primary" />
-                دروس منهج المنصة
-              </div>
-              <span className="text-xs text-muted-foreground sm:text-sm">
-                {allGrade11PlatformLessons.length} دروس
-              </span>
-            </div>
-            <div className="space-y-2">
-              {allGrade11PlatformLessons.map(lesson => {
-                const active = !showQuestions && selectedLesson.id === lesson.id;
-                const done = completedSet.has(lesson.id);
-                return (
-                  <button
-                    key={lesson.id}
-                    type="button"
-                    data-grade11-platform-lesson-button={lesson.id}
-                    aria-current={active ? "page" : undefined}
-                    onClick={() => selectPlatformLesson(lesson.id)}
-                    className={`w-full rounded-xl border p-3 text-start transition ${
-                      active
-                        ? "border-primary bg-primary/10 shadow-sm"
-                        : "border-border/70 hover:border-primary/40"
-                    }`}
-                  >
-                    <div className="flex items-center gap-3">
-                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/10 font-mono text-xs font-bold text-primary">
-                        {String(lesson.number).padStart(2, "0")}
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs text-muted-foreground">
-                            الدرس {lesson.number}
-                          </span>
-                          <CheckCircle2
-                            className={`h-4 w-4 shrink-0 ${
-                              done
-                                ? "text-emerald-500"
-                                : "text-muted-foreground"
-                            }`}
-                          />
-                        </div>
-                        <div className="mt-1 truncate text-start text-sm font-bold sm:text-base">
-                          {sanitizeGrade10DisplayText(lesson.title)}
-                        </div>
-                      </div>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {showQuestions ? (
-            <div
-              data-grade11-platform-question-groups
-              className="rounded-2xl border border-border bg-card p-4"
-            >
-              <div className="mb-3 flex items-center justify-between gap-2">
-                <div className="text-sm font-semibold sm:text-base">
-                  بنك الأسئلة — اختر الدرس
-                </div>
-                <span className="text-[11px] text-muted-foreground sm:text-xs">
-                  {totalQuestionsProgress.answered}/
-                  {totalQuestionsProgress.total} ·{" "}
-                  {totalQuestionsProgress.percent}%
-                </span>
-              </div>
-              <div className="space-y-2">
-                {grade11PlatformQuestionGroups.map(group => {
-                  const groupProgress = summarizeGrade11ObjectiveProgress(
-                    group.questions,
-                    questionProgress.state.objective,
-                  );
-                  return (
-                    <button
-                      key={group.lessonNumber}
-                      type="button"
-                      data-grade11-platform-question-group={group.lessonNumber}
-                      aria-current={
-                        activeGroup.lessonNumber === group.lessonNumber
-                          ? "page"
-                          : undefined
-                      }
-                      onClick={() => {
-                        setQuestionLessonNumber(group.lessonNumber);
-                        scrollToId("grade11-platform-questions-detail");
-                      }}
-                      className={`w-full rounded-xl border p-3 text-start transition ${
-                        activeGroup.lessonNumber === group.lessonNumber
-                          ? "border-primary bg-primary/10 shadow-sm"
-                          : "border-border/70 hover:border-primary/40"
-                      }`}
-                    >
-                      <div className="text-sm font-bold leading-6">
-                        الدرس {group.lessonNumber}:{" "}
-                        {sanitizeGrade10DisplayText(group.lessonTitle)}
-                      </div>
-                      <div className="mt-1 flex flex-wrap justify-between gap-2 text-xs text-muted-foreground">
-                        <span>{`${group.questions.length} سؤالًا`}</span>
-                        <span>{`${groupProgress.answered}/${groupProgress.total} · ${groupProgress.percent}%`}</span>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          ) : (
-            <div
-              data-grade11-platform-question-gate
-              className="rounded-2xl border border-border bg-card p-4"
-            >
-              <div className="mb-2 flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-sm font-semibold sm:text-base">
-                  <BookOpen className="h-4 w-4 text-primary" />
-                  بنك أسئلة منهج المنصة
-                </div>
-                <Badge variant="outline" className="rounded-full">
-                  {GRADE11_PLATFORM_QUESTION_COUNT} سؤالًا
-                </Badge>
-              </div>
-              <p className="text-xs leading-6 text-muted-foreground sm:text-sm">
-                بنك الأسئلة متاح من أول دخول. افتحه للتنقل بين أسئلة الدروس
-                الثمانية ومتابعة تقدمك، دون انتظار إكمال أي درس.
-              </p>
-              <Button
-                type="button"
-                data-grade11-platform-open-questions
-                onClick={() => {
-                  setShowQuestions(true);
-                  scrollToId("grade11-platform-questions-detail");
-                }}
-                className="mt-3 min-h-11 w-full rounded-xl"
-              >
-                <BookOpen className="me-2 h-4 w-4" />
-                افتح بنك الأسئلة
-              </Button>
-            </div>
-          )}
-        </aside>
-
-        {showQuestions ? (
-          <section
-            id="grade11-platform-questions-detail"
-            data-grade11-platform-questions
-            className="min-w-0 scroll-mt-6"
+            <Code2 className="h-4 w-4 shrink-0" />
+            <span>جافا سكريبت</span>
+            <span className="rounded-full bg-background/20 px-1.5 py-0.5 font-mono text-[10px] sm:px-2 sm:text-xs">
+              {javascriptCompleted}/{GRADE11_PLATFORM_LESSON_COUNT}
+            </span>
+          </button>
+          <button
+            type="button"
+            data-grade11-platform-language-tab="python"
+            aria-pressed={language === "python"}
+            onClick={() => setLanguage("python")}
+            className={`inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-2 text-[11px] font-semibold transition sm:gap-2 sm:px-3 sm:text-sm ${
+              language === "python"
+                ? "bg-primary text-primary-foreground shadow-sm"
+                : "text-muted-foreground hover:bg-muted/70 hover:text-foreground"
+            }`}
           >
-            <Card className="overflow-hidden rounded-[2rem] border-0 bg-gradient-to-br from-slate-400/15 via-card to-card">
-              <CardContent className="p-0">
-                <div className="border-b border-white/10 bg-card/70 p-4 backdrop-blur sm:p-7 md:p-9">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Badge variant="secondary" className="rounded-full">
-                      منهج المنصة
-                    </Badge>
-                    <Badge variant="outline" className="rounded-full">
-                      بنك الأسئلة
-                    </Badge>
-                    <Badge variant="outline" className="rounded-full">
-                      {GRADE11_PLATFORM_QUESTION_COUNT} سؤالًا إجمالًا
-                    </Badge>
-                  </div>
-                  <h2 className="mt-5 break-words text-2xl font-bold sm:text-3xl">
-                    الدرس {activeGroup.lessonNumber}:{" "}
-                    {sanitizeGrade10DisplayText(activeGroup.lessonTitle)}
-                  </h2>
-                  <p className="mt-3 text-sm leading-7 text-muted-foreground sm:text-base">
-                    اختر إجابة ثم اضغط «تأكيد الإجابة»؛ ستظهر النتيجة. عند
-                    الخطأ نعرض الإجابة الصحيحة و«دي ليه صح» مع تفسير السؤال،
-                    ويمكنك «حاول مرة أخرى» دون حذف محاولاتك المسجلة.
-                  </p>
-                  <div className="mt-5 rounded-2xl border border-border/70 bg-background/60 p-4">
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-sm font-semibold">
-                      <span>تقدم أسئلة الدرس {activeGroup.lessonNumber}</span>
-                      <span className="text-xs text-muted-foreground sm:text-sm">
-                        {`أجبت ${activeGroupProgress.answered} من ${activeGroupProgress.total} · الصحيح ${activeGroupProgress.correct} · ${activeGroupProgress.percent}%`}
-                      </span>
-                    </div>
-                    <Progress
-                      value={activeGroupProgress.percent}
-                      className="mt-2 h-2.5"
-                    />
-                  </div>
-                </div>
-                <div className="space-y-4 p-4 sm:p-7 md:p-9">
-                  <div
-                    data-grade11-platform-question-group-panel={
-                      activeGroup.lessonNumber
-                    }
-                    className="overflow-hidden rounded-2xl border border-border/70 bg-card/70"
-                  >
-                    <div className="flex w-full flex-wrap items-center justify-between gap-3 border-b border-border/70 p-4 sm:p-5">
-                      <div className="flex min-w-0 items-center gap-3">
-                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/10 font-mono text-sm font-bold text-primary">
-                          {activeGroup.lessonNumber}
-                        </span>
-                        <span className="min-w-0 break-words text-base font-bold sm:text-lg">
-                          {sanitizeGrade10DisplayText(activeGroup.lessonTitle)}
-                        </span>
-                      </div>
-                      <span className="text-xs text-muted-foreground sm:text-sm">
-                        {activeGroup.questions.length} سؤالًا
-                      </span>
-                    </div>
-                    <div className="space-y-4 p-4 sm:p-5">
-                      {activeGroup.questions.map(item => (
-                        <Grade10QuestionCard
-                          key={item.id}
-                          question={item}
-                          headingIndex={item.questionNumber}
-                          record={questionProgress.state.objective[item.id]}
-                          onConfirm={selectedIndex =>
-                            questionProgress.recordObjectiveAttempt(
-                              item.id,
-                              selectedIndex,
-                              selectedIndex === item.answer,
-                            )
-                          }
-                          showSourceMetadata={false}
-                          wrongExplanationLabel="دي ليه صح: "
-                          correctExplanationLabel="التعليل: "
-                          renderContent={renderGrade10PlatformQuestionContent}
-                        />
-                      ))}
-                    </div>
-                  </div>
-                  <p className="rounded-2xl border border-dashed border-border p-4 text-center text-xs leading-6 text-muted-foreground">
-                    {GRADE11_PLATFORM_QUESTION_COUNT} سؤالًا موزعة على{" "}
-                    {grade11PlatformQuestionGroups.length} دروس: 24 سؤالًا لكل
-                    درس من الدروس 1–7 و16 سؤالًا للدرس 8.
-                  </p>
-                </div>
-              </CardContent>
-            </Card>
-          </section>
-        ) : (
-          <section
-            id="grade11-platform-lesson-detail"
-            data-grade11-platform-lesson-section
-            className="min-w-0 scroll-mt-6"
-          >
-            <Card className="overflow-hidden rounded-[2rem] border-0 bg-gradient-to-br from-sky-400/20 via-card to-card">
-              <CardContent className="p-0">
-                <div className="border-b border-white/10 bg-card/70 p-4 backdrop-blur sm:p-7 md:p-9">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Badge variant="secondary" className="rounded-full">
-                      تانية بكالوريا
-                    </Badge>
-                    <Badge variant="outline" className="rounded-full">
-                      منهج المنصة
-                    </Badge>
-                    <Badge variant="outline" className="rounded-full">
-                      الدرس{" "}
-                      <bdi dir="ltr" className="inline-block">
-                        {selectedLesson.number} /{" "}
-                        {allGrade11PlatformLessons.length}
-                      </bdi>
-                    </Badge>
-                    {completedSet.has(selectedLesson.id) ? (
-                      <Badge
-                        variant="outline"
-                        className="rounded-full border-emerald-500/40 text-emerald-700 dark:text-emerald-300"
-                      >
-                        <CheckCircle2 className="me-1 h-3.5 w-3.5" />
-                        مكتمل
-                      </Badge>
-                    ) : null}
-                  </div>
-                  <h2
-                    dir="rtl"
-                    className="mt-5 break-words text-start text-2xl font-bold sm:text-3xl md:text-5xl"
-                  >
-                    {sanitizeGrade10DisplayText(selectedLesson.title)}
-                  </h2>
-                  <p className="mt-3 max-w-4xl text-start text-sm leading-7 text-muted-foreground sm:text-base sm:leading-8">
-                    شرح جافاسكربت — الدرس {selectedLesson.number} من{" "}
-                    {allGrade11PlatformLessons.length} في منهج المنصة. راجع
-                    الأقسام بالترتيب، وبنك الأسئلة متاح دائمًا من أول دخول دون
-                    انتظار إكمال الدروس.
-                  </p>
-                </div>
-                <div className="space-y-4 p-4 sm:p-7 md:p-9">
-                  <Grade10PlatformLessonContent
-                    key={selectedLesson.id}
-                    lesson={selectedLesson}
-                  />
-                  <Button
-                    type="button"
-                    data-grade11-platform-complete-lesson
-                    className="h-14 w-full rounded-2xl text-base"
-                    variant={
-                      completedSet.has(selectedLesson.id)
-                        ? "outline"
-                        : "default"
-                    }
-                    onClick={() => {
-                      void onToggleLessonComplete(selectedLesson.id);
-                    }}
-                    disabled={completePending}
-                  >
-                    <CheckCircle2 className="me-2 h-5 w-5" />
-                    {completedSet.has(selectedLesson.id)
-                      ? "تمت هذه الجلسة"
-                      : "علّم الجلسة كمكتملة"}
-                  </Button>
-                </div>
-              </CardContent>
-            </Card>
-          </section>
-        )}
+            <Terminal className="h-4 w-4 shrink-0" />
+            <span>بايثون</span>
+            <span className="rounded-full bg-background/20 px-1.5 py-0.5 font-mono text-[10px] sm:px-2 sm:text-xs">
+              {pythonCompleted}/{GRADE11_PYTHON_LESSON_COUNT}
+            </span>
+          </button>
+        </div>
+        <p className="flex items-center gap-1.5 px-2 text-[11px] leading-5 text-muted-foreground sm:pe-3 sm:text-xs">
+          <RefreshCw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          لكل لغة دروسها وأسئلتها وتقدمها المستقل؛ التبديل لا يمس اللغة الأخرى.
+        </p>
       </div>
+      {language === "javascript" ? (
+        <Grade11JavaScriptPlatformPortal {...props} />
+      ) : (
+        <Grade11PlatformPythonPortal {...props} />
+      )}
     </div>
   );
 }

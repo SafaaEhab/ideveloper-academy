@@ -7,7 +7,7 @@ import {
 import { COURSE_NAMES, DEFAULT_COURSE_STATUS } from "@shared/courseAvailability";
 
 describe("Grade 11 server curriculum and course key", () => {
-  it("recognises the independent Grade11 course and both lesson id families", () => {
+  it("recognises the independent Grade11 course and all lesson id families", () => {
     expect(COURSE_NAMES).toContain("Grade11");
     expect(COURSE_NAMES).toContain("Grade10");
     expect(DEFAULT_COURSE_STATUS.Grade11).toBe("coming_soon");
@@ -36,11 +36,23 @@ describe("Grade 11 server curriculum and course key", () => {
       title: "تطور تكنولوجيا المعلومات والتحول الاجتماعي",
     });
     expect(findCourseLesson("Grade11", "g11-4-4")).not.toBeNull();
-    expect(findCourseLesson("Grade11", "g11p-1")).toMatchObject({
-      id: "g11p-1",
-      title: "مقدمة",
+    expect(findCourseLesson("Grade11", "g11js-1")).toMatchObject({
+      id: "g11js-1",
+      title: "البداية وconsole.log",
     });
-    expect(findCourseLesson("Grade11", "g11p-8")).not.toBeNull();
+    expect(findCourseLesson("Grade11", "g11js-14")).toMatchObject({
+      id: "g11js-14",
+      title: "بناء موقع صغير خطوة بخطوة",
+    });
+    expect(findCourseLesson("Grade11", "g11p-1")).toBeNull();
+    expect(findCourseLesson("Grade11", "g11py-1")).toMatchObject({
+      id: "g11py-1",
+      title: "البداية والطباعة",
+    });
+    expect(findCourseLesson("Grade11", "g11py-12")).toMatchObject({
+      id: "g11py-12",
+      title: "المخطط الانسيابي وخطة الحل",
+    });
     expect(findCourseLesson("Grade11", "g10p-1")).toBeNull();
     expect(findCourseLesson("Grade11", "g10-1")).toBeNull();
   });
@@ -53,5 +65,7 @@ describe("Grade 11 server curriculum and course key", () => {
     });
     expect(findCourseLesson("Grade10", "g11-1-1")).toBeNull();
     expect(findCourseLesson("Grade10", "g11p-1")).toBeNull();
+    expect(findCourseLesson("Grade10", "g11js-1")).toBeNull();
+    expect(findCourseLesson("Grade10", "g11py-1")).toBeNull();
   });
 });

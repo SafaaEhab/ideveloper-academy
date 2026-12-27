@@ -49,13 +49,28 @@ export const GRADE11_SCHOOL_PROGRESS_STORAGE_PREFIX =
   "idev-grade11-school-questions-v1:";
 export const GRADE11_PLATFORM_PROGRESS_STORAGE_PREFIX =
   "idev-grade11-platform-questions-v1:";
+export const GRADE11_JAVASCRIPT_PROGRESS_STORAGE_PREFIX =
+  "idev-grade11-platform-javascript-questions-v1:";
+export const GRADE11_PYTHON_PROGRESS_STORAGE_PREFIX =
+  "idev-grade11-platform-python-questions-v1:";
 
 export function grade11SchoolProgressStorageKey(accessCode: string): string {
   return `${GRADE11_SCHOOL_PROGRESS_STORAGE_PREFIX}${accessCode.trim()}`;
 }
 
+/** Legacy key kept only for older Grade 11 JavaScript attempts; not used by the new JS branch. */
 export function grade11PlatformProgressStorageKey(accessCode: string): string {
   return `${GRADE11_PLATFORM_PROGRESS_STORAGE_PREFIX}${accessCode.trim()}`;
+}
+
+export function grade11JavaScriptProgressStorageKey(
+  accessCode: string,
+): string {
+  return `${GRADE11_JAVASCRIPT_PROGRESS_STORAGE_PREFIX}${accessCode.trim()}`;
+}
+
+export function grade11PythonProgressStorageKey(accessCode: string): string {
+  return `${GRADE11_PYTHON_PROGRESS_STORAGE_PREFIX}${accessCode.trim()}`;
 }
 
 export function createEmptyGrade11Progress(): Grade11ProgressState {

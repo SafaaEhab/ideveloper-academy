@@ -74,8 +74,10 @@ import {
 import {
   allGrade11Lessons,
   allGrade11PlatformLessons,
+  allGrade11PlatformPythonLessons,
   completedGrade11LessonCount,
   completedGrade11PlatformLessonCount,
+  completedGrade11PythonLessonCount,
 } from "@/data/grade11Curriculum";
 import Grade10LessonContent, { renderGrade10Inline } from "@/components/Grade10LessonContent";
 import Grade10QuestionCard from "@/components/Grade10QuestionCard";
@@ -323,6 +325,7 @@ export default function StudentPortal() {
     () => [
       ...allGrade11Lessons.map(lesson => lesson.id),
       ...allGrade11PlatformLessons.map(lesson => lesson.id),
+      ...allGrade11PlatformPythonLessons.map(lesson => lesson.id),
     ],
     [],
   );
@@ -982,6 +985,9 @@ export default function StudentPortal() {
                   platformCompleted={completedGrade11PlatformLessonCount(
                     completedLessons,
                   )}
+                  pythonCompleted={completedGrade11PythonLessonCount(
+                    completedLessons,
+                  )}
                   onChoose={chooseGrade11Track}
                 />
               ) : (
@@ -992,6 +998,9 @@ export default function StudentPortal() {
                     completedLessons,
                   )}
                   platformCompleted={completedGrade11PlatformLessonCount(
+                    completedLessons,
+                  )}
+                  pythonCompleted={completedGrade11PythonLessonCount(
                     completedLessons,
                   )}
                 />

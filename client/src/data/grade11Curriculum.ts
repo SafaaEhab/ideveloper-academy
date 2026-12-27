@@ -3,8 +3,11 @@
 // Thin assembly module for the two independent Grade 11 tracks:
 //  - «منهج المدرسة»: 14 lessons in 4 chapters + 559 questions
 //    (280 objective + 279 essay) from the school revision source;
-//  - «منهج المنصة»: 8 JavaScript lessons + 184 questions reusing the existing
-//    Grade 10 platform content verbatim with Grade 11 namespaced ids.
+//  - «منهج المنصة»: two independent language branches:
+//      * «جافا سكريبت»: 14 JavaScript lessons + 27 exercises from the
+//        JavaScript section, with its own `g11js-*` ids and independent progress;
+//      * «بايثون»: 12 Python lessons + 25 exercises from the Python section,
+//        with its own `g11py-*` ids and independent progress.
 
 import type { CurriculumPhase } from "./curriculum";
 import { grade11Lessons, allGrade11Lessons } from "./grade11Lessons";
@@ -20,7 +23,16 @@ import {
   GRADE11_QUESTIONS_PER_LESSON,
   grade11QuestionCountForLesson,
 } from "./grade11Questions";
-import { allGrade11PlatformLessons } from "./grade11PlatformCurriculum";
+import {
+  completedGrade11PlatformLessonCount,
+  GRADE11_PLATFORM_LESSON_COUNT,
+  GRADE11_PLATFORM_QUESTION_COUNT,
+} from "./grade11PlatformCurriculum";
+import {
+  GRADE11_PYTHON_LESSON_COUNT,
+  GRADE11_PYTHON_QUESTION_COUNT,
+  completedGrade11PythonLessonCount,
+} from "./grade11PlatformPythonCurriculum";
 
 export type { CurriculumLesson, CurriculumPhase } from "./curriculum";
 export type {
@@ -44,6 +56,16 @@ export type {
   Grade11PlatformQuestion,
   Grade11PlatformQuestionGroup,
 } from "./grade11PlatformCurriculum";
+export type {
+  Grade11PlatformPythonLesson,
+  Grade11PlatformPythonLessonBlock,
+  Grade11PlatformPythonLessonSection,
+  Grade11PythonObjectiveQuestion,
+  Grade11PythonQuestion,
+  Grade11PythonQuestionGroup,
+  Grade11PythonQuestionKind,
+  Grade11PythonWrittenQuestion,
+} from "./grade11PlatformPythonCurriculum";
 
 export {
   allGrade11Lessons,
@@ -61,15 +83,45 @@ export {
 };
 export {
   GRADE11_PLATFORM_LESSON_COUNT,
+  GRADE11_PLATFORM_OBJECTIVE_QUESTION_COUNT,
   GRADE11_PLATFORM_QUESTION_COUNT,
   GRADE11_PLATFORM_QUESTION_COUNTS,
+  GRADE11_PLATFORM_WRITTEN_QUESTION_COUNT,
   allGrade11PlatformLessons,
   allGrade11PlatformQuestions,
   areAllGrade11PlatformLessonsComplete,
   completedGrade11PlatformLessonCount,
   grade11PlatformLessons,
+  grade11PlatformObjectiveQuestions,
   grade11PlatformQuestionGroups,
+  grade11PlatformWrittenQuestions,
 } from "./grade11PlatformCurriculum";
+export {
+  GRADE11_PYTHON_LESSON_COUNT,
+  GRADE11_PYTHON_QUESTION_COUNT,
+  GRADE11_PYTHON_OBJECTIVE_QUESTION_COUNT,
+  GRADE11_PYTHON_WRITTEN_QUESTION_COUNT,
+  allGrade11PlatformPythonLessons,
+  allGrade11PlatformPythonQuestions,
+  areAllGrade11PythonLessonsComplete,
+  completedGrade11PythonLessonCount,
+  grade11PlatformPythonLessons,
+  grade11PlatformPythonObjectiveQuestions,
+  grade11PlatformPythonQuestionGroups,
+  grade11PlatformPythonWrittenQuestions,
+} from "./grade11PlatformPythonCurriculum";
+
+/** Total platform lessons/questions for the Grade 11 platform track (JS + Python). */
+export const GRADE11_PLATFORM_TOTAL_LESSON_COUNT =
+  GRADE11_PLATFORM_LESSON_COUNT + GRADE11_PYTHON_LESSON_COUNT;
+export const GRADE11_PLATFORM_TOTAL_QUESTION_COUNT =
+  GRADE11_PLATFORM_QUESTION_COUNT + GRADE11_PYTHON_QUESTION_COUNT;
+
+export const completedGrade11PlatformTotalLessonCount = (
+  completedLessonIds: readonly string[],
+): number =>
+  completedGrade11PlatformLessonCount(completedLessonIds) +
+  completedGrade11PythonLessonCount(completedLessonIds);
 
 /** Four textbook chapters, each mapped to one roadmap phase. */
 export const grade11Chapters: CurriculumPhase[] = [

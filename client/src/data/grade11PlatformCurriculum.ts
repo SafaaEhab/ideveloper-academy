@@ -1,93 +1,74 @@
-// منهج المنصة — تانية بكالوريا (Grade 11, JavaScript)
+// منهج المنصة — تانية بكالوريا — جافا سكريبت (Grade 11, JavaScript)
 //
-// The platform track reuses the existing Grade 10 platform JavaScript
-// curriculum content verbatim instead of duplicating it: the same eight
-// booklet lessons and the same 184 questions with their answers and
-// explanations. Only the stable ids are namespaced (`g11p-…`) so Grade 11
-// progress never collides with Grade 10 or any other track.
+// Independent JavaScript branch for Grade 11. It no longer reuses the Grade 10
+// platform content: the 14 lessons and 27 exercises come from the JavaScript
+// section of the Grade 11 source, with their own `g11js-*` ids so progress can
+// never collide with Grade 10, the Grade 11 school track or the Python branch.
 
 import {
-  allGrade10PlatformLessons,
-  type Grade10PlatformLesson,
-  type Grade10PlatformLessonBlock,
-  type Grade10PlatformLessonSection,
-} from "./grade10PlatformLessons";
+  allGrade11PlatformJavaScriptLessons,
+  type Grade11PlatformJavaScriptLesson,
+  type Grade11PlatformJavaScriptLessonBlock,
+  type Grade11PlatformJavaScriptLessonSection,
+} from "./grade11PlatformJavaScriptLessons";
 import {
-  allGrade10PlatformQuestions,
-  type Grade10PlatformQuestion,
-  type Grade10PlatformQuestionGroup,
-} from "./grade10PlatformQuestions";
-import { GRADE10_PLATFORM_QUESTION_COUNTS } from "./grade10PlatformCurriculum";
+  allGrade11PlatformJavaScriptQuestions,
+  grade11PlatformJavaScriptQuestionGroups,
+  grade11PlatformJavaScriptObjectiveQuestions,
+  grade11PlatformJavaScriptWrittenQuestions,
+  GRADE11_JAVASCRIPT_OBJECTIVE_QUESTION_COUNT,
+  GRADE11_JAVASCRIPT_WRITTEN_QUESTION_COUNT,
+  type Grade11JavaScriptQuestion,
+  type Grade11JavaScriptQuestionGroup,
+  type Grade11JavaScriptObjectiveQuestion,
+  type Grade11JavaScriptWrittenQuestion,
+} from "./grade11PlatformJavaScriptQuestions";
 
-export type Grade11PlatformLesson = Grade10PlatformLesson;
-export type Grade11PlatformLessonBlock = Grade10PlatformLessonBlock;
-export type Grade11PlatformLessonSection = Grade10PlatformLessonSection;
-export type Grade11PlatformQuestion = Grade10PlatformQuestion;
-export type Grade11PlatformQuestionGroup = Grade10PlatformQuestionGroup;
+export type Grade11PlatformLesson = Grade11PlatformJavaScriptLesson;
+export type Grade11PlatformLessonBlock = Grade11PlatformJavaScriptLessonBlock;
+export type Grade11PlatformLessonSection =
+  Grade11PlatformJavaScriptLessonSection;
+export type Grade11PlatformQuestion = Grade11JavaScriptQuestion;
+export type Grade11PlatformQuestionGroup = Grade11JavaScriptQuestionGroup;
+export type Grade11PlatformObjectiveQuestion = Grade11JavaScriptObjectiveQuestion;
+export type Grade11PlatformWrittenQuestion = Grade11JavaScriptWrittenQuestion;
 
-const GRADE10_PLATFORM_PREFIX = "g10p-";
-const GRADE11_PLATFORM_PREFIX = "g11p-";
-
-function grade11PlatformId(id: string): string {
-  return id.startsWith(GRADE10_PLATFORM_PREFIX)
-    ? `${GRADE11_PLATFORM_PREFIX}${id.slice(GRADE10_PLATFORM_PREFIX.length)}`
-    : id;
-}
-
-function mapIds(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(mapIds);
-  if (value && typeof value === "object") {
-    const output: Record<string, unknown> = {};
-    for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
-      if (key === "id" || key === "lessonId" || key === "sectionId") {
-        output[key] = typeof item === "string" ? grade11PlatformId(item) : item;
-      } else {
-        output[key] = mapIds(item);
-      }
-    }
-    return output;
-  }
-  return value;
-}
-
-/** Same eight lessons and content, with Grade 11 namespaced ids. */
+/** Fourteen ordered JavaScript lessons for the Grade 11 platform track. */
 export const allGrade11PlatformLessons: Grade11PlatformLesson[] =
-  allGrade10PlatformLessons.map(lesson => {
-    const mapped = mapIds(lesson) as Grade10PlatformLesson;
-    return {
-      ...mapped,
-      id: grade11PlatformId(lesson.id),
-    };
-  });
+  allGrade11PlatformJavaScriptLessons;
 
 export const grade11PlatformLessons: Grade11PlatformLesson[] =
   allGrade11PlatformLessons;
 
-/** Same 184 questions, with Grade 11 namespaced ids and lesson ids. */
+/** 27 JavaScript exercises: 5 objective + 22 written. */
 export const allGrade11PlatformQuestions: Grade11PlatformQuestion[] =
-  allGrade10PlatformQuestions.map(question => ({
-    ...question,
-    id: grade11PlatformId(question.id),
-    lessonId: grade11PlatformId(question.lessonId),
-  }));
+  allGrade11PlatformJavaScriptQuestions;
 
 export const grade11PlatformQuestionGroups: Grade11PlatformQuestionGroup[] =
-  allGrade11PlatformLessons.map(lesson => ({
-    lessonId: lesson.id,
-    lessonNumber: lesson.number,
-    lessonTitle: lesson.title,
-    questions: allGrade11PlatformQuestions.filter(
-      question => question.lessonId === lesson.id,
-    ),
-  }));
+  grade11PlatformJavaScriptQuestionGroups;
 
-/** 24 questions for each of lessons 1–7 and 16 for lesson 8 → 184 total. */
+export const grade11PlatformObjectiveQuestions: Grade11PlatformObjectiveQuestion[] =
+  grade11PlatformJavaScriptObjectiveQuestions;
+
+export const grade11PlatformWrittenQuestions: Grade11PlatformWrittenQuestion[] =
+  grade11PlatformJavaScriptWrittenQuestions;
+
+/** Lesson-level exercise counts (one written exercise per lesson). */
 export const GRADE11_PLATFORM_QUESTION_COUNTS =
-  GRADE10_PLATFORM_QUESTION_COUNTS;
+  allGrade11PlatformLessons.map(lesson =>
+    allGrade11PlatformQuestions.filter(
+      question => question.lessonId === lesson.id,
+    ).length,
+  );
+
 export const GRADE11_PLATFORM_QUESTION_COUNT =
   allGrade11PlatformQuestions.length;
 export const GRADE11_PLATFORM_LESSON_COUNT =
   allGrade11PlatformLessons.length;
+export const GRADE11_PLATFORM_OBJECTIVE_QUESTION_COUNT =
+  GRADE11_JAVASCRIPT_OBJECTIVE_QUESTION_COUNT;
+export const GRADE11_PLATFORM_WRITTEN_QUESTION_COUNT =
+  GRADE11_JAVASCRIPT_WRITTEN_QUESTION_COUNT;
 
 /**
  * Legacy helper retained for parity/tests only. The question bank has no

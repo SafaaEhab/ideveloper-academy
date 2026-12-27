@@ -6,6 +6,8 @@ import {
   GRADE11_OBJECTIVE_QUESTION_COUNT,
   GRADE11_PLATFORM_LESSON_COUNT,
   GRADE11_PLATFORM_QUESTION_COUNT,
+  GRADE11_PYTHON_LESSON_COUNT,
+  GRADE11_PYTHON_QUESTION_COUNT,
   GRADE11_QUESTION_COUNT,
 } from "@/data/grade11Curriculum";
 
@@ -15,8 +17,14 @@ export const GRADE11_SCHOOL_LESSON_COUNT = GRADE11_LESSON_COUNT;
 export const GRADE11_SCHOOL_QUESTION_COUNT = GRADE11_QUESTION_COUNT;
 export const GRADE11_SCHOOL_OBJECTIVE_COUNT = GRADE11_OBJECTIVE_QUESTION_COUNT;
 export const GRADE11_SCHOOL_ESSAY_COUNT = GRADE11_ESSAY_QUESTION_COUNT;
+/** Existing JavaScript branch counts, kept unchanged. */
 export const GRADE11_PLATFORM_TOTAL_LESSONS = GRADE11_PLATFORM_LESSON_COUNT;
 export const GRADE11_PLATFORM_TOTAL_QUESTIONS = GRADE11_PLATFORM_QUESTION_COUNT;
+/** Combined platform counts across both languages. */
+export const GRADE11_PLATFORM_COMBINED_LESSON_COUNT =
+  GRADE11_PLATFORM_LESSON_COUNT + GRADE11_PYTHON_LESSON_COUNT;
+export const GRADE11_PLATFORM_COMBINED_QUESTION_COUNT =
+  GRADE11_PLATFORM_QUESTION_COUNT + GRADE11_PYTHON_QUESTION_COUNT;
 
 function percent(completed: number, total: number): number {
   if (total <= 0) return 0;
@@ -31,10 +39,12 @@ function percent(completed: number, total: number): number {
 export function Grade11TrackChooser({
   schoolCompleted,
   platformCompleted,
+  pythonCompleted = 0,
   onChoose,
 }: {
   schoolCompleted: number;
   platformCompleted: number;
+  pythonCompleted?: number;
   onChoose: (track: Grade11Track) => void;
 }) {
   const schoolPercent = percent(schoolCompleted, GRADE11_SCHOOL_LESSON_COUNT);
@@ -42,6 +52,7 @@ export function Grade11TrackChooser({
     platformCompleted,
     GRADE11_PLATFORM_LESSON_COUNT,
   );
+  const pythonPercent = percent(pythonCompleted, GRADE11_PYTHON_LESSON_COUNT);
 
   return (
     <section
@@ -111,19 +122,28 @@ export function Grade11TrackChooser({
             منهج المنصة
           </span>
           <span className="mt-2 block text-sm leading-7 text-muted-foreground">
-            مسار جافاسكربت متكامل: {GRADE11_PLATFORM_LESSON_COUNT} دروس مرتبة،
-            و{GRADE11_PLATFORM_QUESTION_COUNT} سؤالًا تفاعليًا متاحًا من أول
-            دخول دون انتظار إكمال الدروس.
+            {`لغتان متكاملتان داخل منهج المنصة: جافا سكريبت (${GRADE11_PLATFORM_LESSON_COUNT} دروس و${GRADE11_PLATFORM_QUESTION_COUNT} سؤالًا)، وبايثون (${GRADE11_PYTHON_LESSON_COUNT} درسًا و${GRADE11_PYTHON_QUESTION_COUNT} سؤالًا). كلتاهما متاحة من أول دخول دون انتظار إكمال الدروس.`}
           </span>
-          <span className="mt-5 block w-full">
-            <span className="flex items-center justify-between text-xs font-semibold text-muted-foreground sm:text-sm">
-              <span>
-                الدروس المكتملة: {platformCompleted}/
-                {GRADE11_PLATFORM_LESSON_COUNT}
+          <span className="mt-5 block w-full space-y-3">
+            <span className="block">
+              <span className="flex items-center justify-between gap-2 text-xs font-semibold text-muted-foreground sm:text-sm">
+                <span>
+                  جافا سكريبت: {platformCompleted}/
+                  {GRADE11_PLATFORM_LESSON_COUNT} دروس
+                </span>
+                <span>{platformPercent}%</span>
               </span>
-              <span>{platformPercent}%</span>
+              <Progress value={platformPercent} className="mt-1.5 h-1.5" />
             </span>
-            <Progress value={platformPercent} className="mt-2 h-2" />
+            <span className="block">
+              <span className="flex items-center justify-between gap-2 text-xs font-semibold text-muted-foreground sm:text-sm">
+                <span>
+                  بايثون: {pythonCompleted}/{GRADE11_PYTHON_LESSON_COUNT} دروس
+                </span>
+                <span>{pythonPercent}%</span>
+              </span>
+              <Progress value={pythonPercent} className="mt-1.5 h-1.5" />
+            </span>
           </span>
           <span className="mt-5 inline-flex items-center gap-2 text-sm font-semibold text-sky-700 dark:text-sky-300">
             فتح منهج المنصة
@@ -141,11 +161,13 @@ export function Grade11TrackSwitcher({
   onChange,
   schoolCompleted,
   platformCompleted,
+  pythonCompleted = 0,
 }: {
   track: Grade11Track;
   onChange: (track: Grade11Track) => void;
   schoolCompleted: number;
   platformCompleted: number;
+  pythonCompleted?: number;
 }) {
   return (
     <div
@@ -185,7 +207,8 @@ export function Grade11TrackSwitcher({
           <GraduationCap className="h-4 w-4 shrink-0" />
           <span>منهج المنصة</span>
           <span className="rounded-full bg-background/20 px-1.5 py-0.5 font-mono text-[10px] sm:px-2 sm:text-xs">
-            {platformCompleted}/{GRADE11_PLATFORM_LESSON_COUNT}
+            {platformCompleted + pythonCompleted}/
+            {GRADE11_PLATFORM_COMBINED_LESSON_COUNT}
           </span>
         </button>
       </div>

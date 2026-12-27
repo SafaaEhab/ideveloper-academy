@@ -76,7 +76,7 @@ function questionCardsForGroup(
  *    and mistake warnings;
  *  - lesson completion stored with the student's account under course
  *    `Grade11` (`g11-*` ids), independent from Grade 10 and from the platform
- *    track (`g11p-*` ids);
+ *    branches (`g11js-*` and `g11py-*` ids);
  *  - separate question bank of 559 items (280 objective + 279 essay) always
  *    open from first entry, with per-question progress in the school-only
  *    localStorage namespace.
